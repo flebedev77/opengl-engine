@@ -357,7 +357,7 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
   float stes = 2065;
   float base_step = stes;
-  float distance_along = stes * fract(rand(frag_uv) * float(frame_number) * 0.8) + t_in;
+  float distance_along = t_in;//stes * fract(rand(frag_uv) * float(frame_number) * 0.8) + t_in;
   float start_offset = distance_along;
   vec3 pos = camera_world_pos + ray_dir * distance_along;
   float dens = 0.002;
@@ -383,17 +383,24 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
   //   return vec4(vec3(0), 1);
   // }
 
+  float prev_dens = 0.0;
+
+  vec3 light_dir = normalize(light_pos);
+  float cos_theta = dot(ray_dir, light_dir);
+  float phase = 0.75 * (1.0 + cos_theta * cos_theta);
+
   for (int i = 0; i < 64; i++) {
     if (distance_along > ray_length || //distance_along >= ray_length - 0.1 || 
         transmittance.r+transmittance.g+transmittance.b <= 0.01) break;
+    prev_dens = dens;
     dens = sample_atmo_density(pos, (distance_along > 3000));
-    transmittance.r *= exp(-dens * stes * light_dens.r);
-    transmittance.g *= exp(-dens * stes * light_dens.g);
-    transmittance.b *= exp(-dens * stes * light_dens.b);
+    float trapezoid_dens = (prev_dens + dens) / 2.0;
+    transmittance.r *= exp(-trapezoid_dens * stes * light_dens.r);
+    transmittance.g *= exp(-trapezoid_dens * stes * light_dens.g);
+    transmittance.b *= exp(-trapezoid_dens * stes * light_dens.b);
 
     // vec3 light_transmittance = vec3(1);
     // vec3 prev_light_transmittance = light_transmittance;
-    vec3 light_dir = normalize(light_pos);
     // float light_step_l = 10000;//7000;//1500;
     // vec3 light_step_vec = light_dir * light_step_l;
     // vec3 light_pos = pos;
@@ -415,81 +422,46 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
     // light_transmittance = vec3(angle_to_sun*2-1);
 
 
-      // vec3 shadowspace = project_position(pos, macroshadowmap_matrix);
-      // float current_depth = shadowspace.z;
-      // vec2 uvspace = shadowspace.xy * 0.5 + vec2(0.5);
-      // float closest_depth = min(
-      //     log(texture(esm_shadowmap_texture, uvspace).r) / esm_k, // Clouds & objs
-      //     texture(macroshadowmap_texture, uvspace).r // Sharper obj edges
-      //   );
-      // if (closest_depth < current_depth) {
-      //   light_transmittance = vec3(0, 0, 0);
-      // }
-
-    // vec3 light_transmittance = vec3(1);
-
-    // for (int j = 0; j < 64; j++) {
-    //   // vec3 shadowspace = project_position(light_pos, macroshadowmap_matrix);
-    //   // float current_depth = shadowspace.z;
-    //   // vec2 uvspace = shadowspace.xy * 0.5 + vec2(0.5);
-    //   // float closest_depth = min(
-    //   //     9999999,// log(texture(esm_shadowmap_texture, uvspace).r) / esm_k, // Clouds & objs
-    //   //     texture(macroshadowmap_texture, uvspace).r // Sharper obj edges
-    //   //   );
-    //
-    //   float path_dens = sample_atmo_density(light_pos, true);
-    //   // if (closest_depth < current_depth) {
-    //   //   float obs_scale = 100000;
-    //   //   // light_transmittance.r *= exp(-path_dens * light_step_l * light_dens.r * obs_scale);
-    //   //   // light_transmittance.g *= exp(-path_dens * light_step_l * light_dens.g * obs_scale);
-    //   //   // light_transmittance.b *= exp(-path_dens * light_step_l * light_dens.b * obs_scale);
-    //   //   light_transmittance = obstructed_scatter;
-    //   //   break;
-    //   // }
-    //   // vec2 planet_intersection = ray_sphere(pos, light_dir, 1000000, atmosphere_position);
-    //   // float t_light_ray = length(light_pos - pos);
-    //   // // if (planet_intersection.x > 0 && t_light_ray > planet_intersection.x) {
-    //   // if (planet_intersection.x > t_light_ray || planet_intersection.y > t_light_ray) {
-    //   //   // light_transmittance = vec3(0);
-    //   //   path_dens *= 30;
-    //   //   break;
-    //   // }
-    //   if (path_dens < 0.0001 || 
-    //       light_transmittance.r*light_transmittance.r +
-    //       light_transmittance.g*light_transmittance.g +
-    //       light_transmittance.b*light_transmittance.b < 0.001
-    //       ) break;
-    //
-    //   light_transmittance.r *= exp(-path_dens * light_step_l * light_dens.r);
-    //   light_transmittance.g *= exp(-path_dens * light_step_l * light_dens.g);
-    //   light_transmittance.b *= exp(-path_dens * light_step_l * light_dens.b);
-    //
-    //   light_pos += light_step_vec;
-    //   light_step_vec = light_dir * light_step_l * pow(1+0.05, float(i));
-    // }
+      vec3 shadowspace = project_position(pos, macroshadowmap_matrix);
+      if (
+          shadowspace.x > -1 && shadowspace.x < 1 &&
+          shadowspace.y > -1 && shadowspace.y < 1
+         ) {
+      float current_depth = shadowspace.z;
+      vec2 uvspace = shadowspace.xy * 0.5 + vec2(0.5);
+      float closest_depth = min(
+          log(texture(esm_shadowmap_texture, uvspace).r) / esm_k, // Clouds & objs
+          texture(macroshadowmap_texture, uvspace).r // Sharper obj edges
+        );
+      if (closest_depth < current_depth) {
+        // light_transmittance = vec3(0, 0, 0);
+        // light_transmittance /= (current_depth-closest_depth)*1000000;
+        light_transmittance *= 0.6;
+      }
+    }
 
     vec3 current_scatter = light_transmittance * dens * transmittance;
 
-    float cos_theta = dot(ray_dir, light_dir);
-    float phase = 0.75 * (1.0 + cos_theta * cos_theta);
 
     scattering += current_scatter * stes * phase * light_dens;// * HG(0.85, cos_theta);
 
+    // stes = base_step * pow(1+0.06, float(i));
     stes = base_step * pow(1+0.08, float(i));
-    if (distance_along + stes > ray_length) {
+    if (distance_along + stes >= ray_length) {
+      // stes = max(ray_length - distance_along, base_step);
       stes = ray_length - distance_along;
-      transmittance.r *= exp(-dens * stes * light_dens.r);
-      transmittance.g *= exp(-dens * stes * light_dens.g);
-      transmittance.b *= exp(-dens * stes * light_dens.b);
 
-      vec3 current_scatter = light_transmittance * dens * transmittance;
-
-      float cos_theta = dot(ray_dir, light_dir);
-      float phase = 0.75 * (1.0 + cos_theta * cos_theta);
-
-      scattering += current_scatter * stes * phase * light_dens;
-      break;
+      // transmittance.r *= exp(-trapezoid_dens * stes * light_dens.r);
+      // transmittance.g *= exp(-trapezoid_dens * stes * light_dens.g);
+      // transmittance.b *= exp(-trapezoid_dens * stes * light_dens.b);
+      //
+      // vec3 current_scatter = light_transmittance * dens * transmittance;
+      //
+      // scattering += current_scatter * stes * phase * light_dens;
+      // break;
+      // continue;
     }
+    if (ray_length - distance_along < 10) break;
     step_vec = ray_dir * (stes);// + stes * float(frame_number)*0.01);
 
     pos += step_vec;
@@ -748,7 +720,7 @@ vec4 calculate_volumetrics() {
     float extinction = 1.0;
     vec3 scattering = vec3(0);
 
-    if (true) { //Clouds
+    if (false) { //Clouds
     vec2 A = ray_sphere(camera_world_pos, ray_dir, cloud_dome_radius + cloud_layer_thickness, cloud_dome_position);
     vec2 B = ray_sphere(camera_world_pos, ray_dir, cloud_dome_radius, cloud_dome_position);
 
@@ -759,26 +731,27 @@ vec4 calculate_volumetrics() {
 
       if (B.x < 0.0 && B.y < 0.0) { // Not intersecting inner sphere
         t_in = max(0.0, A.x);
-        // t_out = min(A.y, ray_length);
-          t_out = A.y;
+        t_out = min(A.y, ray_length);
+          // t_out = A.y;
       } else {
         if (B.x > 0.0) { // Aerial perspective
           t_in = max(0.0, A.x);
-          t_out = B.x;
-          // t_out = min(B.x, ray_length);
-          if (B.y > 0.0 && A.y > 0.0) { // When inside or above layer, ray passes out of the layers and then enters back in thus requiring a second ray
+          // t_out = B.x;
+          t_out = min(B.x, ray_length);
+          if (B.y < ray_length && A.y < ray_length// Not colliding with planet
+              && B.y > 0.0 && A.y > 0.0) { // When inside or above layer, ray passes out of the layers and then enters back in thus requiring a second ray
             vec4 clouds = calculate_clouds(t_in, t_out, extinction, ray_length, ray_dir, camera_world_pos, cos_theta);
             extinction = clouds.a;
             scattering = clouds.rgb;
             t_in = B.y;
-          t_out = A.y;
-            // t_out = min(A.y, ray_length);
+            // t_out = A.y;
+            t_out = min(A.y, ray_length);
             // return vec4(vec3(1, 0, 0), 0);
           }
         } else if (A.y > 0.0) { // Ground perspective
           t_in = max(0.0, B.y);
-          // t_out = min(A.y, ray_length);
-          t_out = A.y;
+          t_out = min(A.y, ray_length);
+          // t_out = A.y;
         }
       }
     }
