@@ -17,6 +17,7 @@ uniform sampler2D volumetric_history_texture;
 uniform sampler3D base_cloud_noise;
 uniform sampler3D detail_cloud_noise;
 uniform sampler3D perlin_cloud_noise;
+uniform sampler3D atmo_scatter_lut_texture;
 
 uniform mat4 prev_projection_matrix;
 uniform mat4 prev_view_matrix;
@@ -351,6 +352,21 @@ vec3 sample_transmittance_lut(float angle_to_sun, float altitude) {
 }
 
 float first_hit_distance = 1.0 / 0.0;//1e19; // Apparently infinity?
+vec3 scatter_lut_size = textureSize(atmo_scatter_lut_texture, 0);
+
+vec4 sample_inscatter_lut(float xv, float xs, float ym, float za) {
+  float Nv = 8; // view_sun_cos_res
+  float Ns = 32; // sun_zenith_cos_res 
+  float Nx = scatter_lut_size.x;
+  float Ny = scatter_lut_size.y;
+  float Nz = scatter_lut_size.z;
+    float x0 = floor(xs) ;
+    float x1 = min(x0 + 1.0, Ns - 1.0);
+    float fx = fract(xs);
+    vec3 a = vec3((xv + x0*Nv + 0.5)/Nx, (ym + 0.5)/Ny, (za + 0.5)/Nz);
+    vec3 b = vec3((xv + x1*Nv + 0.5)/Nx, (ym + 0.5)/Ny, (za + 0.5)/Nz);
+    return mix(texture(atmo_scatter_lut_texture, a), texture(atmo_scatter_lut_texture, b), fx);
+}
 
 vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length, float start_transmittance) {
   // return vec4(vec3(1), 0.8);
@@ -367,6 +383,37 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
 
   vec2 planet_ray = ray_sphere(camera_world_pos, ray_dir, planet_radius, atmosphere_position);
+
+  // light_dens +=  texture(atmo_scatter_lut_texture, vec3(planet_ray.xy, atmo_ray.y)).rgb;
+
+  vec3 light_dir = normalize(light_pos);
+
+  camera_world_pos = camera_world_pos + ray_dir * t_in;
+
+  float cos_theta = dot(ray_dir, light_dir);
+  float phase = 0.75 * (1.0 + cos_theta * cos_theta);
+
+  vec3 planet_normal = normalize(camera_world_pos-atmosphere_position);
+  float view_sun_cos = (dot(ray_dir, light_dir)+1)*0.5;
+  float sun_zenith_cos = (dot(light_dir, planet_normal)+1)*0.5;
+  float view_zenith_cos = (dot(ray_dir, planet_normal)+1)*0.5;
+  float altitude = (length(camera_world_pos - atmosphere_position) - planet_radius) / atmosphere_thickness;
+  float x_packed = sun_zenith_cos + 32/scatter_lut_size.x * view_sun_cos;
+
+  vec4 col = vec4(transmittance, 1) * sample_inscatter_lut(
+      view_sun_cos*8,
+      sun_zenith_cos*32,
+      view_zenith_cos*128,
+      altitude*32
+  );
+  //   * texture(atmo_scatter_lut_texture, vec3(
+  //   x_packed,
+  //   view_zenith_cos,
+  //   altitude
+  // ));
+  col.rgb *= phase;
+  return col;
+
 
   float stes = 2065;
   float base_step = stes;
@@ -399,9 +446,8 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
   float prev_dens = 0.0;
 
-  vec3 light_dir = normalize(light_pos);
-  float cos_theta = dot(ray_dir, light_dir);
-  float phase = 0.75 * (1.0 + cos_theta * cos_theta);
+  // float cos_theta = dot(ray_dir, light_dir);
+  // float phase = 0.75 * (1.0 + cos_theta * cos_theta);
 
   float sclar = 1.0;//18.0;
   for (int i = 0; i < 64; i++) {

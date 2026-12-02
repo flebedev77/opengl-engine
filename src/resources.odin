@@ -38,6 +38,7 @@ Resources :: struct {
   font_msdf,
   black_texture,
   atmo_lightmarch_lut_texture,
+  atmo_inscatter_lut_texture,
   blue_noise_texture: GpuID
 }
 
@@ -47,6 +48,7 @@ resources_load :: proc(r: ^Resources) {
   r.font_msdf, r.font_msdf_common.resolution = texture_load_with_dimensions("assets/textures/msdf_fonts/noto_serif_512.png", false, false) 
   r.font_msdf_common.charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,;:'\"()[]{}-+@#$%^&*=_|<>/`~\\"
   r.atmo_lightmarch_lut_texture = texture_load("assets/textures/atmo_lightmarch_lut.png")
+  r.atmo_inscatter_lut_texture = texture_load3d_binary("assets/textures/inscatter.bin", typeid_of(f16), gl.RGBA16F, gl.RGBA)
   gl.BindTexture(gl.TEXTURE_2D, r.atmo_lightmarch_lut_texture)
   gl.TextureParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.TextureParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)

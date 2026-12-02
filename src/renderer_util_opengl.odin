@@ -375,3 +375,53 @@ generate_exact_edt_sdf :: proc(base_noise: []f32, base_shape_w, base_shape_h, ba
     }
 
 }
+
+
+texture_load3d_binary :: proc(path: string, channel_type: typeid, internal_format: i32, format: u32) -> GpuID {
+  profile_begin()
+  file_stat, stat_err := os.stat(path, context.temp_allocator)
+  if stat_err != nil {
+    fmt.eprintfln("File stat failed while loading 3d binary volume %s", path)
+    return 0
+  }
+
+  contents, read_err := os.read_entire_file_from_path(path, context.allocator)
+  if read_err != nil {
+    fmt.eprintfln("Reading file failed while loading 3d binary %s", path)
+    return 0
+  }
+
+  base_ptr := cast([^]i64)raw_data(contents)
+  if file_stat.creation_time._nsec != base_ptr[0] {
+    fmt.eprintfln("Warning! File %s may be corrupted. Reason: Creation time does not match header creation time", path)
+    fmt.eprintln("Continuing...")
+  }
+
+  half_base := cast([^]i32)&base_ptr[1]
+  xres, yres, zres, channels := half_base[0], half_base[1], half_base[2], half_base[3]
+
+  fmt.printf("Loading 3d image from %s %dx%dx%d %d", path, xres, yres, zres, channels)
+
+  channel_typeinfo := type_info_of(channel_type)
+  data_ptr := (cast([^]byte)&half_base[4])[:i32(channel_typeinfo.size)*xres*yres*zres*channels]
+  channel_type_gl: u32 = (typeid(typeid_of(f32)) == channel_type) ? gl.FLOAT : 0
+  if typeid(typeid_of(f16)) == channel_type do channel_type_gl = gl.HALF_FLOAT
+
+  tex: GpuID
+  gl.GenTextures(1, &tex)
+  gl.BindTexture(gl.TEXTURE_3D, tex)
+  gl.TexImage3D(gl.TEXTURE_3D, 0, internal_format, xres, yres, zres, 0, format, channel_type_gl, raw_data(data_ptr))
+
+  gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+
+  // gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  // gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+
+  gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.TexParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+
+  profile_end()
+  return tex
+}

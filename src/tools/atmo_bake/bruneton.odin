@@ -123,7 +123,10 @@ bruneton :: proc() {
 
   if button({window_size.x-200, 20, 180, 70}, "Export", 20) {
     fmt.printfln("Exporting inscatter 3D LUT to %s", INSCATTER_EXPORT_PATH)
-    fd, err := os.open(INSCATTER_EXPORT_PATH, {.Read, .Write, .Create})
+
+    if os.exists(INSCATTER_EXPORT_PATH) do os.remove(INSCATTER_EXPORT_PATH)
+
+    fd, err := os.open(INSCATTER_EXPORT_PATH, {.Read, .Write, .Create, .Trunc})
     file_stat, stat_err := os.stat(INSCATTER_EXPORT_PATH, context.temp_allocator)
     defer os.close(fd)
     assert(stat_err == nil, "Failed to stat inscatter output file")
@@ -132,7 +135,9 @@ bruneton :: proc() {
     }
     
 
+
     channels := i32(4)
+    curr_time := time.now()._nsec
     os.write_ptr(fd, &file_stat.creation_time._nsec, 8)
     os.write_ptr(fd, &table_x_res, 4)
     os.write_ptr(fd, &table_y_res, 4)
@@ -146,7 +151,7 @@ bruneton :: proc() {
       defer rl.UnloadImage(img_data)
       assert(img_data.width == table_x_res, "FBO width is not what it should be")
       assert(img_data.height == table_y_res, "FBO height is not what it should be")
-      os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels))
+      os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
     }
     export_finish_time = time.now()
   }
