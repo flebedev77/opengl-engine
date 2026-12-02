@@ -237,7 +237,8 @@ scene_init :: proc(scene: ^Scene, renderer: ^Renderer) {
 
   planet_mesh := asset_loader_obj_mesh("assets/models/planet.obj", ground_material)
   planet_mesh.model_matrix *= translation_matrix({0, -1000000-2000, 0})
-  planet_mesh.model_matrix *= scale_matrix({1000000, 1000000, 1000000})
+  off := f32(580)
+  planet_mesh.model_matrix *= scale_matrix({1000000+off, 1000000+off, 1000000+off})
   append(&scene.meshes, planet_mesh)
 
   // scene_append_physics_mesh(scene, {

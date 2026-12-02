@@ -321,7 +321,7 @@ float sample_atmo_density(vec3 p, bool far) {
   // float k = 0.00001;
   // k *= 1/1.7;
   // return 0.1;
-  float atmo_intens = 2.0;
+  float atmo_intens = 1.0;
   float value_at_edge_of_atmosphere = 0.002;
   // float h = log(exp(-atmosphere_thickness)) / log(value_at_edge_of_atmosphere);
   float h = 1 / -log(value_at_edge_of_atmosphere / atmo_intens); // -1 / ln(value_at_edge_of_atmosphere)
@@ -336,6 +336,18 @@ float sample_atmo_density(vec3 p, bool far) {
   // v *= 1008.1;
   // v = 5.0;
   return max(v, 0);
+}
+
+vec3 sample_transmittance_lut(float angle_to_sun, float altitude) {
+  float m = 0.0;//1/textureSize(atmo_lightmarch_lut_texture, 0).y;////0.001;//1/512;
+  return texture(
+      atmo_lightmarch_lut_texture, 
+      vec2(
+        clamp(angle_to_sun, m, 1-m),
+        // altitude/
+        clamp(altitude, m, 1-m)
+        )
+      ).rgb;
 }
 
 float first_hit_distance = 1.0 / 0.0;//1e19; // Apparently infinity?
@@ -354,12 +366,14 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
   else return vec4(1, 0, 0, 0);
 
 
+  vec2 planet_ray = ray_sphere(camera_world_pos, ray_dir, planet_radius, atmosphere_position);
 
   float stes = 2065;
   float base_step = stes;
   float distance_along = t_in;//stes * fract(rand(frag_uv) * float(frame_number) * 0.8) + t_in;
   float start_offset = distance_along;
   vec3 pos = camera_world_pos + ray_dir * distance_along;
+  vec3 start_pos = pos;
   float dens = 0.002;
   vec3 light_dens = vec3(
       635.0,
@@ -389,15 +403,32 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
   float cos_theta = dot(ray_dir, light_dir);
   float phase = 0.75 * (1.0 + cos_theta * cos_theta);
 
+  float sclar = 1.0;//18.0;
   for (int i = 0; i < 64; i++) {
     if (distance_along > ray_length || //distance_along >= ray_length - 0.1 || 
         transmittance.r+transmittance.g+transmittance.b <= 0.01) break;
-    prev_dens = dens;
-    dens = sample_atmo_density(pos, (distance_along > 3000));
-    float trapezoid_dens = (prev_dens + dens) / 2.0;
-    transmittance.r *= exp(-trapezoid_dens * stes * light_dens.r);
-    transmittance.g *= exp(-trapezoid_dens * stes * light_dens.g);
-    transmittance.b *= exp(-trapezoid_dens * stes * light_dens.b);
+
+    if (false) {
+      vec3 dir = -ray_dir;
+      // if (planet_ray.x > 0 && planet_ray.y > 0) dir *= -1;
+    float angle_to_sun = (dot(dir, normalize(pos-atmosphere_position))+1)*0.5;
+    float altitude = (length(pos-atmosphere_position)-planet_radius) / (atmosphere_thickness);//(2730000 - 1000000);
+    vec3 trans = sample_transmittance_lut(angle_to_sun, altitude*0.000001);
+    // if (t_in <= 0) {
+    //   trans = max(sample_transmittance_lut(
+    //       (dot(dir, normalize(start_pos-atmosphere_position))+1)*0.5,
+    //       (length(start_pos-atmosphere_position) - planet_radius) / atmosphere_thickness
+    //   ), 0.0001) / trans;
+    // }
+    transmittance = trans*sclar;
+    } else {
+      prev_dens = dens;
+      dens = sample_atmo_density(pos, (distance_along > 3000));
+      float trapezoid_dens = (prev_dens + dens) / 2.0;
+      transmittance.r *= exp(-trapezoid_dens * stes * light_dens.r);
+      transmittance.g *= exp(-trapezoid_dens * stes * light_dens.g);
+      transmittance.b *= exp(-trapezoid_dens * stes * light_dens.b);
+    }
 
     // vec3 light_transmittance = vec3(1);
     // vec3 prev_light_transmittance = light_transmittance;
@@ -409,16 +440,13 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
     // float angle_to_sun = acos(
     //     dot(light_dir, normalize(pos-atmosphere_position))
     //   ) / PI;
+
+    // vec2 planet_occ = ray_sphere(pos, light_dir, planet_radius, atmosphere_position);
     float angle_to_sun = (dot(light_dir, normalize(pos-atmosphere_position))+1)*0.5;
     float altitude = (length(pos-atmosphere_position) - planet_radius) / atmosphere_thickness;//(2730000 - 1000000);
-    float m = 0.1;//1/512;
-    vec3 light_transmittance = texture(
-        atmo_lightmarch_lut_texture, 
-        vec2(
-          clamp(angle_to_sun, m, 1-m),
-          clamp(altitude, m, 1-m)
-        )
-        ).rgb;
+    vec3 light_transmittance =
+      sample_transmittance_lut(angle_to_sun, altitude) * sclar;
+    // if (planet_occ.x > 0.0 || planet_occ.y > 0.0) light_transmittance = vec3(0);
     // light_transmittance = vec3(angle_to_sun*2-1);
 
 
@@ -442,9 +470,8 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
     vec3 current_scatter = light_transmittance * dens * transmittance;
 
-
-    scattering += current_scatter * stes * phase * light_dens;// * HG(0.85, cos_theta);
-
+    float mie_term = 0;//(light_transmittance.r+light_transmittance.g+light_transmittance.b)/3 * HG(0.99, cos_theta) * 0.1;
+    scattering += current_scatter * stes * phase * light_dens + vec3(mie_term);
     // stes = base_step * pow(1+0.06, float(i));
     stes = base_step * pow(1+0.08, float(i));
     if (distance_along + stes >= ray_length) {

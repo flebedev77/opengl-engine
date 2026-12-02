@@ -1,0 +1,18 @@
+Platform load: 0.004 ms
+Resources load: 10.852 ms
+
+Renderer init: 71.200 ms:
+  Allocating 3d noise 0.001 ms
+  Uploading 3d noise 20.215 ms
+  Allocating 3d detail worley noise 0.001 ms
+  Uploading 3d detail worley noise 0.449 ms
+  Allocating 3d detail perlin noise 0.001 ms
+  Uploading 3d detail perlin noise 34.393 ms
+
+Player init: 981.449 ms
+  Loading OBJ assets/models/mig/mig.obj 195.717 ms
+  Loading OBJ assets/models/mig/mig_canopy.obj 2.625 ms
+
+Rest of scene init: 5382.070 ms
+  Loading OBJ assets/models/mountain/mountain.obj 1447.845 ms
+  Loading OBJ assets/models/skydome.obj 8.945 ms
