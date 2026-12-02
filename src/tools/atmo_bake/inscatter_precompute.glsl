@@ -87,8 +87,8 @@ void main() {
   sun_dir = normalize(sun_dir);
   
   vec2 planet_ray = ray_sphere(startpos, view_dir, planet_radius, planet_position);
-  float pt_in = planet_ray.x;
-  if (pt_in <= 0) pt_in = 1e10;
+  float pt_in = 1e10;
+  if (planet_ray.y > 1e-4 && planet_ray.x > -1e-4) pt_in = max(planet_ray.x, 0.0);
 
   vec2 atmo_ray = ray_sphere(startpos, view_dir, planet_radius+atmosphere_thickness, planet_position);
   atmo_ray = vec2(max(atmo_ray.x, 0), min(atmo_ray.y, pt_in));
@@ -100,11 +100,10 @@ void main() {
   float rdens = 0;
   float distance_travelled = 0;
 
-  float phase = 1;//0.75 * (1.0 + fview_sun_cos * fview_sun_cos);
   for (int i = 0; i < view_ray_samples; i++) {
-    rdens = sample_rayleigh_density(pos);
-    pos += view_dir * view_step_size; 
+    pos = startpos + (float(i) + 0.5) * view_dir * view_step_size;
     distance_travelled += view_step_size;
+    rdens = sample_rayleigh_density(pos);
 
     transmittance *= exp(-rdens * light_densities * view_step_size);
 
@@ -124,9 +123,8 @@ void main() {
         light_transmittance *= exp(-lrdens * light_densities * light_step_size);
       }
     }
-    inscatter += light_transmittance * transmittance * rdens * view_step_size * light_densities * phase;
+    inscatter += light_transmittance * transmittance * rdens * view_step_size * light_densities; // phase not included, lut sampler has to apply
 
-    // if (distance_travelled + view_step_size > pt_in) break;
   }
 
   if (is_debug) {
@@ -135,6 +133,7 @@ void main() {
         1//(transmittance.r+transmittance.g+transmittance.b)/3
     );
     // out_frag_color = vec4(vec3(1.0) - exp(-vec3(sin(view_zenith_cos) * cos(altitude)) * debug_exposure), 1.0);
+    out_frag_color = vec4(light_step_size * 100.0, atmo_ray.y, 0, 1);
   } else {
     out_frag_color = vec4(
         inscatter.rgb,

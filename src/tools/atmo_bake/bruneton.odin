@@ -49,12 +49,12 @@ table_z_res := bake_params.view_sun_cos * bake_params.sun_zenith_cos,
 
 fbuff_slices: [dynamic]rl.RenderTexture2D
 
-display_slice_sliderdata: SliderData = {value = 0, min_value = 0, max_value = f32(table_z_res)}
+display_slice_sliderdata: SliderData = {value = 0, min_value = 0, max_value = f32(table_z_res-1)}
 debug_exposure_sliderdata: SliderData = {value = 1, min_value = 0, max_value = f32(10)}
 view_ray_stepsize_sliderdata: SliderData = {value = 0.1, min_value = 0, max_value = 0.5}
 light_ray_stepsize_sliderdata: SliderData = {value = 0.7, min_value = 0, max_value = 0.5}
-view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512}
-light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512}
+view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512*2}
+light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512*2}
 inscatter_shader: rl.Shader
 
 bruneton_init :: proc() {
@@ -95,8 +95,8 @@ bruneton :: proc() {
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "is_debug"), &debug_int, .INT)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "debug_exposure"), &debug_exposure_sliderdata.value, .FLOAT)
 
-    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_step_size"), &view_ray_stepsize_sliderdata.value, .FLOAT)
-    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_step_size"), &light_ray_stepsize_sliderdata.value, .FLOAT)
+    // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_step_size"), &view_ray_stepsize_sliderdata.value, .FLOAT)
+    // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_step_size"), &light_ray_stepsize_sliderdata.value, .FLOAT)
 
     view_stepcount := i32(view_ray_stepcount_sliderdata.value)
     light_stepcount := i32(light_ray_stepcount_sliderdata.value)
@@ -131,13 +131,13 @@ bruneton :: proc() {
     20, i32(window_size.y - 280), 12, rl.BLACK)
   slider({20, window_size.y - 250, 200, 10}, &debug_exposure_sliderdata)
   
-  rl.DrawText(rl.TextFormat("View ray step-size %0.3f", f32(view_ray_stepsize_sliderdata.value) ),
-    20, i32(window_size.y - 380), 12, rl.BLACK)
-  slider({20, window_size.y - 350, 330, 10}, &view_ray_stepsize_sliderdata)
-
-  rl.DrawText(rl.TextFormat("Light ray step-size %0.3f", f32(light_ray_stepsize_sliderdata.value)),
-    20, i32(window_size.y - 480), 12, rl.BLACK)
-  slider({20, window_size.y - 450, 330, 10}, &light_ray_stepsize_sliderdata)
+  // rl.DrawText(rl.TextFormat("View ray step-size %0.3f", f32(view_ray_stepsize_sliderdata.value) ),
+  //   20, i32(window_size.y - 380), 12, rl.BLACK)
+  // slider({20, window_size.y - 350, 330, 10}, &view_ray_stepsize_sliderdata)
+  //
+  // rl.DrawText(rl.TextFormat("Light ray step-size %0.3f", f32(light_ray_stepsize_sliderdata.value)),
+  //   20, i32(window_size.y - 480), 12, rl.BLACK)
+  // slider({20, window_size.y - 450, 330, 10}, &light_ray_stepsize_sliderdata)
 
   rl.DrawText(rl.TextFormat("View ray step-count %d", i32(view_ray_stepcount_sliderdata.value) ),
     20, i32(window_size.y - 580), 12, rl.BLACK)
