@@ -1,5 +1,7 @@
 package atmo_bake
 import "core:fmt"
+import "core:os"
+import "core:time"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
@@ -56,6 +58,9 @@ light_ray_stepsize_sliderdata: SliderData = {value = 0.7, min_value = 0, max_val
 view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512*2}
 light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512*2}
 inscatter_shader: rl.Shader
+
+export_finish_time: time.Time
+INSCATTER_EXPORT_PATH :: "./inscatter.bin"
 
 bruneton_init :: proc() {
   for i in 0..<table_z_res {
@@ -116,12 +121,54 @@ bruneton :: proc() {
     }
 }
 
+  if button({window_size.x-200, 20, 180, 70}, "Export", 20) {
+    fmt.printfln("Exporting inscatter 3D LUT to %s", INSCATTER_EXPORT_PATH)
+    fd, err := os.open(INSCATTER_EXPORT_PATH, {.Read, .Write, .Create})
+    file_stat, stat_err := os.stat(INSCATTER_EXPORT_PATH, context.temp_allocator)
+    defer os.close(fd)
+    assert(stat_err == nil, "Failed to stat inscatter output file")
+    if err != nil {
+      fmt.eprintfln("Failed to open %s to export", INSCATTER_EXPORT_PATH)
+    }
+    
+
+    channels := i32(4)
+    os.write_ptr(fd, &file_stat.creation_time._nsec, 8)
+    os.write_ptr(fd, &table_x_res, 4)
+    os.write_ptr(fd, &table_y_res, 4)
+    os.write_ptr(fd, &table_z_res, 4)
+    os.write_ptr(fd, &channels, 4)
+    for i in 0..<table_z_res {
+      fmt.printfln("Exporting slice(%d) of LUT(%dx%dx%dx%d -> %dx%dx%d)", i,
+        bake_params.view_sun_cos, bake_params.sun_zenith_cos, bake_params.view_zenith_cos, bake_params.altitude,
+        table_x_res, table_y_res, table_z_res)
+      img_data := rl.LoadImageFromTexture(fbuff_slices[i].texture)
+      defer rl.UnloadImage(img_data)
+      assert(img_data.width == table_x_res, "FBO width is not what it should be")
+      assert(img_data.height == table_y_res, "FBO height is not what it should be")
+      os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels))
+    }
+    export_finish_time = time.now()
+  }
+
 
   rl.BeginBlendMode(rl.BlendMode.ALPHA)
   rt := &fbuff_slices[clamp(i32(display_slice_sliderdata.value), 0, i32(len(fbuff_slices)-1))]
   rl.DrawTexturePro(rt.texture, {0, 0, f32(rt.texture.width), f32(rt.texture.height)},
     rt_pos, {0,0}, 0, rl.WHITE)
   rl.EndBlendMode()
+
+  if time.now()._nsec - export_finish_time._nsec < i64(time.Second * 1) {
+    popup_s := Vec2{800, 300}
+    rl.DrawRectangleV({
+      window_size.x/2 - popup_s.x/2,
+      window_size.y/2 - popup_s.y/2
+    }, {popup_s.x, popup_s.y}, pal.window_background)
+    text := cstring("Export finished (" + INSCATTER_EXPORT_PATH + ")")
+    textw := rl.MeasureText(text, 40)
+    rl.DrawText(text,
+      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2), 40, rl.WHITE)
+  }
 
   rl.DrawText(rl.TextFormat("Slice %d", i32(display_slice_sliderdata.value)),
     20, i32(window_size.y - 130), 12, rl.BLACK)
