@@ -1,0 +1,144 @@
+#version 330
+
+in vec3 vert_pos;
+in vec2 vert_uv;
+in vec3 vert_normal;
+in vec3 vert_color;
+
+out vec4 out_frag_color;
+
+uniform vec3 lut_resolution;
+uniform int view_sun_cos_res;
+uniform int sun_zenith_cos_res;
+uniform int z;
+uniform bool is_debug;
+uniform float debug_exposure;
+
+const vec3 planet_position = vec3(0);
+const float planet_radius = 10;
+const float atmosphere_thickness = planet_radius * 100/6000; // 100km karman line
+                                                             // 6000km earth radius
+const float mie_layer_thickness = planet_radius * 5/6000; // 5km aerosol karman line
+const float value_at_karman_line = 0.002;
+
+uniform int view_ray_samples;// = 64;
+uniform int light_ray_samples;// = 10;
+float view_step_size;// = 0.1;
+float light_step_size;// = 0.7;
+
+const vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+
+vec2 ray_sphere(vec3 ro, vec3 rd, float sr, vec3 sp) {
+    vec3 L = ro - sp;
+    float a = dot(rd, rd); 
+    float b = 2.0 * dot(rd, L);
+    float c = dot(L, L) - (sr * sr);
+    float discriminant = b * b - 4.0 * a * c;
+    if (discriminant < 0.0) return vec2(-1);
+    float sqrtD = sqrt(discriminant);
+    float t0 = (-b - sqrtD) / (2.0 * a);
+    float t1 = (-b + sqrtD) / (2.0 * a);
+
+    return vec2(t0, t1);
+}
+
+float sample_rayleigh_density(vec3 p) {
+  float h = 1 / -log(value_at_karman_line);
+  float height = (length(planet_position-p) - planet_radius)/atmosphere_thickness;
+  float v = exp(-(height) / h);
+  return max(v, 0);
+}
+
+float sample_mie_density(vec3 p) {
+  float h = 1 / -log(value_at_karman_line);
+  float height = (length(planet_position-p) - planet_radius)/mie_layer_thickness;
+  float v = exp(-(height) / h);
+  return max(v, 0);
+}
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); 
+  int view_sun_cos = p.x % view_sun_cos_res;
+  int sun_zenith_cos = p.x / view_sun_cos_res;
+  int view_zenith_cos = p.y;
+  int altitude = z;
+
+
+  float fview_sun_cos = float(view_sun_cos)/float(view_sun_cos_res-1)*2-1;
+  float fsun_zenith_cos = float(sun_zenith_cos)/float(sun_zenith_cos_res-1)*2-1;
+  float fview_zenith_cos = float(view_zenith_cos)/float(lut_resolution.y-1)*2-1;
+  float faltitude = float(altitude)/float(lut_resolution.z-1);
+  
+
+  out_frag_color = vec4(fview_sun_cos, fsun_zenith_cos, fview_zenith_cos, faltitude);
+
+  vec3 startpos = vec3(
+      0, 
+      planet_position.y+planet_radius+faltitude*atmosphere_thickness,
+      0
+  );
+  vec3 pos = startpos;
+  vec3 view_dir = vec3(sqrt(1-fview_zenith_cos*fview_zenith_cos), fview_zenith_cos, 0);
+
+  float s = sqrt((1.0 - fview_zenith_cos*fview_zenith_cos) * (1.0 - fsun_zenith_cos*fsun_zenith_cos));
+  fview_sun_cos = clamp(fview_sun_cos, fview_zenith_cos*fsun_zenith_cos - s, fview_zenith_cos*fsun_zenith_cos + s);
+  float sx = (fview_sun_cos - fview_zenith_cos*fsun_zenith_cos) / sqrt(max(1.0 - fview_zenith_cos*fview_zenith_cos, 1e-6));
+  vec3 sun_dir = vec3(sx, fsun_zenith_cos, sqrt(max(0.0, 1.0 - sx*sx - fsun_zenith_cos*fsun_zenith_cos)));
+  sun_dir = normalize(sun_dir);
+  
+  vec2 planet_ray = ray_sphere(startpos, view_dir, planet_radius, planet_position);
+  float pt_in = planet_ray.x;
+  if (pt_in <= 0) pt_in = 1e10;
+
+  vec2 atmo_ray = ray_sphere(startpos, view_dir, planet_radius+atmosphere_thickness, planet_position);
+  atmo_ray = vec2(max(atmo_ray.x, 0), min(atmo_ray.y, pt_in));
+  view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
+
+  vec3 transmittance = vec3(1);
+  vec3 inscatter = vec3(0);
+
+  float rdens = 0;
+  float distance_travelled = 0;
+
+  float phase = 1;//0.75 * (1.0 + fview_sun_cos * fview_sun_cos);
+  for (int i = 0; i < view_ray_samples; i++) {
+    rdens = sample_rayleigh_density(pos);
+    pos += view_dir * view_step_size; 
+    distance_travelled += view_step_size;
+
+    transmittance *= exp(-rdens * light_densities * view_step_size);
+
+    vec3 light_transmittance = vec3(1);
+    vec2 sun_ray = ray_sphere(pos, sun_dir, planet_radius, planet_position);
+    vec2 sun_atmo_ray = ray_sphere(pos, sun_dir, planet_radius+atmosphere_thickness, planet_position);
+    sun_atmo_ray = vec2(max(sun_atmo_ray.x, 0), min(sun_atmo_ray.y, (sun_ray.x > 0) ? sun_ray.x : 1e10));
+    light_step_size = abs(sun_atmo_ray.y - sun_atmo_ray.x)/light_ray_samples;
+
+    if (sun_ray.x > 0 || light_step_size < 0) {
+      light_transmittance = vec3(0);
+    } else {
+      vec3 light_pos = pos;
+      for (int j = 0; j < light_ray_samples; j++) {
+        light_pos = pos + (float(j) + 0.5) * sun_dir * light_step_size; 
+        float lrdens = sample_rayleigh_density(light_pos);
+        light_transmittance *= exp(-lrdens * light_densities * light_step_size);
+      }
+    }
+    inscatter += light_transmittance * transmittance * rdens * view_step_size * light_densities * phase;
+
+    // if (distance_travelled + view_step_size > pt_in) break;
+  }
+
+  if (is_debug) {
+    out_frag_color = vec4(
+        vec3(1.0) - exp(-inscatter.rgb * debug_exposure),
+        1//(transmittance.r+transmittance.g+transmittance.b)/3
+    );
+    // out_frag_color = vec4(vec3(1.0) - exp(-vec3(sin(view_zenith_cos) * cos(altitude)) * debug_exposure), 1.0);
+  } else {
+    out_frag_color = vec4(
+        inscatter.rgb,
+        1//(transmittance.r+transmittance.g+transmittance.b)/3
+    );
+  }
+}

@@ -70,6 +70,8 @@ EPS :: 1e-5
 time_mult_pressed := f64(0)
 time_light_dens_pressed := f64(0)
 
+bake_mode_dropdown: DropdownData = {selected_index = 1}
+
 export_render_texture :: proc(rt: rl.RenderTexture2D, path: cstring) -> bool {
 	img := rl.LoadImageFromTexture(rt.texture) // reads pixels back from the GPU
 	defer rl.UnloadImage(img)
@@ -209,11 +211,15 @@ main :: proc() {
   pal.knob_hover = rl.Color{180, 180, 180, 255}
   pal.knob_down = rl.Color{130, 130, 130, 255}
 
+  rl.SetTargetFPS(60)
+
   window_width: f32 = 0
   window_height: f32 = 0
 
   rt = rl.LoadRenderTexture(rt_width, rt_height)
   export_rt = rl.LoadRenderTexture(export_rt_width, export_rt_height)
+
+  bruneton_init()
 
   for !rl.WindowShouldClose() {
     window_width = f32(rl.GetScreenWidth())
@@ -227,6 +233,8 @@ main :: proc() {
     rt_pos := rl.Rectangle{f32(rl.GetRenderWidth())*0.5-smallest_dim_window*0.5, 0, smallest_dim_window, -smallest_dim_window}
     mp := rl.GetMousePosition()
 
+    switch bake_mode_dropdown.selected_index {
+    case 0:
     is_exporting := button({window_size.x-200, 20, 180, 70}, "Export", 20)
     if is_exporting {
       rl.BeginTextureMode(export_rt)
@@ -305,8 +313,8 @@ main :: proc() {
         atmo_axis_mult -= atmo_axis_rate
       }
       light_density_mult_rate := f32(10000000000) *
-        rl.GetFrameTime() *
-        math.pow(f32(rl.GetTime() - time_light_dens_pressed), 2)
+      rl.GetFrameTime() *
+      math.pow(f32(rl.GetTime() - time_light_dens_pressed), 2)
       if rl.IsKeyDown(.LEFT_SHIFT) {
         light_density_mult += light_density_mult_rate
       }
@@ -330,6 +338,13 @@ main :: proc() {
 
       rl.DrawText(rl.TextFormat("planet size: %0.2f", planetsize_sliderdata.value), i32(window_size.x-250), i32(window_size.y-70-100), 15, rl.BLACK)
       slider({window_size.x - 250, window_size.y-50, 200, 15}, &planetsize_sliderdata)
+
+    case 1:
+      bruneton()
+
+    }
+
+      dropdown({30, 100, 100, 30}, {{text="Light transmittance lut"}, {text="Brunteton scatter"}}, &bake_mode_dropdown)
 
       rl.DrawFPS(10, 10)
       rl.EndDrawing()
@@ -408,4 +423,33 @@ button :: proc(rec: rl.Rectangle, text: cstring, text_size: f32, rounding: f32 =
     i32(rec.y+rec.height/2-text_size/2),
    i32(text_size), rl.WHITE)
   return false
+}
+
+
+DropdownOption :: struct {
+  text: cstring
+}
+
+DropdownData :: struct {
+  selected_index: int,
+  is_open: bool
+}
+
+dropdown :: proc(rec: rl.Rectangle, options: []DropdownOption, d: ^DropdownData) {
+  if d.is_open {
+    rl.DrawRectangleV({rec.x, rec.y},
+      {rec.width, rec.height * f32(len(options))}, pal.button)
+    b := rec
+    for i in 0..<len(options) {
+      if i == d.selected_index do continue 
+      b.y += rec.height
+      if button(b, options[i].text, 11) {
+        d.is_open = false
+        d.selected_index = i
+      }
+    }
+  }
+  if button(rec, options[d.selected_index].text, 11) {
+    d.is_open = !d.is_open
+  }
 }

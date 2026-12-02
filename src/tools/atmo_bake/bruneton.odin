@@ -1,0 +1,149 @@
+package atmo_bake
+import "core:fmt"
+import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
+
+LoadRenderTextureF16 :: proc(w, h: i32) -> rl.RenderTexture2D {
+  rt: rl.RenderTexture2D
+  rt.id = rlgl.LoadFramebuffer();
+  if (rt.id > 0) {
+    pixel_format := rl.PixelFormat.UNCOMPRESSED_R16G16B16A16
+    rlgl.EnableFramebuffer(rt.id);
+    rt.texture.id = rlgl.LoadTexture(nil, w, h,
+      i32(pixel_format), 1);
+    
+    rt.texture.width = w;
+    rt.texture.height = h;
+    rt.texture.format = pixel_format;
+    rt.texture.mipmaps = 1;
+    rlgl.FramebufferAttach(rt.id, rt.texture.id,
+      i32(rlgl.FramebufferAttachType.COLOR_CHANNEL0),
+      i32(rlgl.FramebufferAttachTextureType.TEXTURE2D), 0)
+    
+    if (!rlgl.FramebufferComplete(rt.id)){
+      panic("FBO incomplete")
+    }
+    rlgl.DisableFramebuffer();
+  }
+  return rt;
+}
+
+bake_params: struct {
+  view_sun_cos,
+  sun_zenith_cos,
+  view_zenith_cos,
+  altitude: i32
+} = {8, 32, 128, 32}
+
+// Dimension	             Size	 Texture axis
+// ν (view-sun cosine)	    8	     x (packed)
+// μ_s (sun zenith cosine)	32	   x (packed)
+// μ (view zenith cosine)	  128	   y
+// r (altitude)	            32	   z
+
+table_x_res,
+table_y_res,
+table_z_res := bake_params.view_sun_cos * bake_params.sun_zenith_cos,
+            bake_params.view_zenith_cos,
+            bake_params.altitude
+
+fbuff_slices: [dynamic]rl.RenderTexture2D
+
+display_slice_sliderdata: SliderData = {value = 0, min_value = 0, max_value = f32(table_z_res)}
+debug_exposure_sliderdata: SliderData = {value = 1, min_value = 0, max_value = f32(10)}
+view_ray_stepsize_sliderdata: SliderData = {value = 0.1, min_value = 0, max_value = 0.5}
+light_ray_stepsize_sliderdata: SliderData = {value = 0.7, min_value = 0, max_value = 0.5}
+view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512}
+light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512}
+inscatter_shader: rl.Shader
+
+bruneton_init :: proc() {
+  for i in 0..<table_z_res {
+    fmt.printfln("Creating %dx%d slice(%d) inscattering lut", table_x_res, table_y_res, i)
+    append(&fbuff_slices, LoadRenderTextureF16(table_x_res, table_y_res))
+  }
+  inscatter_shader = rl.LoadShaderFromMemory(
+    #load("./vert.glsl"),
+    #load("./inscatter_precompute.glsl")
+  )
+  assert(rl.IsShaderValid(inscatter_shader), "Inscatter shader is not valid")
+}
+
+bruneton :: proc() {
+  window_size := Vec2{f32(rl.GetRenderWidth()), f32(rl.GetRenderHeight())}
+  is_debug := rl.IsKeyPressed(.D)
+
+
+  smallest_dim := min(rt_width, rt_height)
+  smallest_dim_window := min(f32(rl.GetRenderHeight()), f32(rl.GetRenderWidth()))
+  rt_pos := rl.Rectangle{
+    f32(rl.GetRenderWidth())*0.5-smallest_dim_window*0.5,
+    0,
+    smallest_dim_window,// * (rt_height/rt_width),
+   -smallest_dim_window
+  }
+
+  if is_debug {
+    fmt.printfln("TABLE %d %d %d", table_x_res, table_y_res, table_z_res)
+  }
+  if button({window_size.x - 200, window_size.y - 100, 180, 40}, "Bake", 15) {
+    lut_res := Vec3{f32(table_x_res), f32(table_y_res), f32(table_z_res)}
+    debug_int := i32(rl.IsKeyDown(.SPACE))
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_sun_cos_res"), &bake_params.view_sun_cos, .INT)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "sun_zenith_cos_res"), &bake_params.sun_zenith_cos, .INT)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "lut_resolution"), &lut_res, .VEC3)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "is_debug"), &debug_int, .INT)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "debug_exposure"), &debug_exposure_sliderdata.value, .FLOAT)
+
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_step_size"), &view_ray_stepsize_sliderdata.value, .FLOAT)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_step_size"), &light_ray_stepsize_sliderdata.value, .FLOAT)
+
+    view_stepcount := i32(view_ray_stepcount_sliderdata.value)
+    light_stepcount := i32(light_ray_stepcount_sliderdata.value)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_ray_samples"), &view_stepcount, .INT)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_ray_samples"), &light_stepcount, .INT)
+
+    z_loc := rl.GetShaderLocation(inscatter_shader, "z")
+    for fbo, i in fbuff_slices {
+      index := i
+      rl.BeginTextureMode(fbo)
+      rl.ClearBackground(rl.BLANK)
+      rl.BeginShaderMode(inscatter_shader)
+      rl.SetShaderValue(inscatter_shader, z_loc, &index, .INT)
+      rl.DrawRectangle(0, 0, fbo.texture.width, fbo.texture.height, rl.WHITE)
+      rl.EndShaderMode()
+      rl.EndTextureMode()
+    }
+}
+
+
+  rl.BeginBlendMode(rl.BlendMode.ALPHA)
+  rt := &fbuff_slices[clamp(i32(display_slice_sliderdata.value), 0, i32(len(fbuff_slices)-1))]
+  rl.DrawTexturePro(rt.texture, {0, 0, f32(rt.texture.width), f32(rt.texture.height)},
+    rt_pos, {0,0}, 0, rl.WHITE)
+  rl.EndBlendMode()
+
+  rl.DrawText(rl.TextFormat("Slice %d", i32(display_slice_sliderdata.value)),
+    20, i32(window_size.y - 130), 12, rl.BLACK)
+  slider({20, window_size.y - 100, 100, 10}, &display_slice_sliderdata)
+
+  rl.DrawText(rl.TextFormat("Exposure %d", i32(debug_exposure_sliderdata.value)),
+    20, i32(window_size.y - 280), 12, rl.BLACK)
+  slider({20, window_size.y - 250, 200, 10}, &debug_exposure_sliderdata)
+  
+  rl.DrawText(rl.TextFormat("View ray step-size %0.3f", f32(view_ray_stepsize_sliderdata.value) ),
+    20, i32(window_size.y - 380), 12, rl.BLACK)
+  slider({20, window_size.y - 350, 330, 10}, &view_ray_stepsize_sliderdata)
+
+  rl.DrawText(rl.TextFormat("Light ray step-size %0.3f", f32(light_ray_stepsize_sliderdata.value)),
+    20, i32(window_size.y - 480), 12, rl.BLACK)
+  slider({20, window_size.y - 450, 330, 10}, &light_ray_stepsize_sliderdata)
+
+  rl.DrawText(rl.TextFormat("View ray step-count %d", i32(view_ray_stepcount_sliderdata.value) ),
+    20, i32(window_size.y - 580), 12, rl.BLACK)
+  slider({20, window_size.y - 550, 230, 10}, &view_ray_stepcount_sliderdata)
+
+  rl.DrawText(rl.TextFormat("Light ray step-count %d", i32(light_ray_stepcount_sliderdata.value)),
+    20, i32(window_size.y - 680), 12, rl.BLACK)
+  slider({20, window_size.y - 650, 230, 10}, &light_ray_stepcount_sliderdata)
+}
