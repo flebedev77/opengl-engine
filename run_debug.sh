@@ -6,5 +6,5 @@ set -xe
 # ./src.bin
 # gf2 ./src.bin
 pushd src/tools/atmo_bake
-  odin run .
+  odin run . -keep-executable
 popd
