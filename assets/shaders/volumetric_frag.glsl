@@ -10,7 +10,7 @@ uniform sampler2D shadowmap_texture;
 uniform sampler2D macroshadowmap_texture;
 uniform sampler2D esm_shadowmap_texture;
 uniform sampler2D blue_noise_texture;
-uniform sampler2D atmo_lightmarch_lut_texture;
+uniform sampler2D atmo_transmittance_lut_texture;
 
 uniform sampler2D volumetric_history_texture;
 
@@ -339,16 +339,18 @@ float sample_atmo_density(vec3 p, bool far) {
   return max(v, 0);
 }
 
-vec3 sample_transmittance_lut(float angle_to_sun, float altitude) {
-  float m = 0.0;//1/textureSize(atmo_lightmarch_lut_texture, 0).y;////0.001;//1/512;
-  return texture(
-      atmo_lightmarch_lut_texture, 
-      vec2(
-        clamp(angle_to_sun, m, 1-m),
-        // altitude/
-        clamp(altitude, m, 1-m)
-        )
-      ).rgb;
+vec3 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
+  vec3 local_zenith = normalize(p-atmosphere_position);
+  float view_zenith_cos = dot(ray_dir, local_zenith);
+  vec2 uv = vec2(
+          clamp((view_zenith_cos+1)*0.5, 0, 1),
+          clamp((length(p-atmosphere_position)-planet_radius)/atmosphere_thickness, 0, 1)
+  );
+  vec2 s = textureSize(atmo_transmittance_lut_texture, 0).xy;
+  uv *= s - 1.0;
+  uv += 0.5;
+  uv /= s;
+  return texture(atmo_transmittance_lut_texture, uv).rgb;
 }
 
 float first_hit_distance = 1.0 / 0.0;//1e19; // Apparently infinity?
@@ -366,6 +368,22 @@ vec4 sample_inscatter_lut(float xv, float xs, float ym, float za) {
     vec3 a = vec3((xv + x0*Nv + 0.5)/Nx, (ym + 0.5)/Ny, (za + 0.5)/Nz);
     vec3 b = vec3((xv + x1*Nv + 0.5)/Nx, (ym + 0.5)/Ny, (za + 0.5)/Nz);
     return mix(texture(atmo_scatter_lut_texture, a), texture(atmo_scatter_lut_texture, b), fx);
+}
+
+vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir) {
+  vec3 planet_normal = normalize(cam_pos-atmosphere_position);
+  float view_sun_cos = (dot(ray_dir, light_dir)+1)*0.5;
+  float sun_zenith_cos = (dot(light_dir, planet_normal)+1)*0.5;
+  float view_zenith_cos = (dot(ray_dir, planet_normal)+1)*0.5;
+  float altitude = (length(cam_pos - atmosphere_position) - planet_radius) / atmosphere_thickness;
+  float x_packed = sun_zenith_cos + 32/scatter_lut_size.x * view_sun_cos;
+
+  return sample_inscatter_lut(
+      view_sun_cos*8,
+      sun_zenith_cos*32,
+      view_zenith_cos*128,
+      altitude*32
+  );
 }
 
 vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length, float start_transmittance) {
@@ -388,29 +406,29 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
   vec3 light_dir = normalize(light_pos);
 
-  camera_world_pos = camera_world_pos + ray_dir * t_in;
+  vec3 camera_atmo_pos = camera_world_pos + ray_dir * t_in;
 
   float cos_theta = dot(ray_dir, light_dir);
   float phase = 0.75 * (1.0 + cos_theta * cos_theta);
 
-  vec3 planet_normal = normalize(camera_world_pos-atmosphere_position);
-  float view_sun_cos = (dot(ray_dir, light_dir)+1)*0.5;
-  float sun_zenith_cos = (dot(light_dir, planet_normal)+1)*0.5;
-  float view_zenith_cos = (dot(ray_dir, planet_normal)+1)*0.5;
-  float altitude = (length(camera_world_pos - atmosphere_position) - planet_radius) / atmosphere_thickness;
-  float x_packed = sun_zenith_cos + 32/scatter_lut_size.x * view_sun_cos;
+  vec4 camera_sample = bruneton_inscatter_from_to_edge(camera_atmo_pos, ray_dir, light_dir);
+    vec3 p = camera_atmo_pos + ray_dir * ray_length;
+    vec3 local_zenith = normalize(p-atmosphere_position);
+    vec3 transmittance_dir = ray_dir;
 
-  vec4 col = vec4(transmittance, 1) * sample_inscatter_lut(
-      view_sun_cos*8,
-      sun_zenith_cos*32,
-      view_zenith_cos*128,
-      altitude*32
-  );
-  //   * texture(atmo_scatter_lut_texture, vec3(
-  //   x_packed,
-  //   view_zenith_cos,
-  //   altitude
-  // ));
+
+    vec3 transmittance_diff = vec3(0);
+    if (dot(ray_dir, local_zenith) < 0) {
+      vec3 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_world_pos);
+      vec3 transmittance_p = sample_transmittance_lut(-transmittance_dir, p);
+      transmittance_diff = transmittance_p / max(transmittance_cam, vec3(1e-4));
+    } else {
+      vec3 transmittance_cam = sample_transmittance_lut(transmittance_dir, camera_world_pos);
+      vec3 transmittance_p = sample_transmittance_lut(transmittance_dir, p);
+      transmittance_diff = transmittance_cam / max(transmittance_p, vec3(1e-4));
+    }
+    camera_sample.rgb -= transmittance_diff * bruneton_inscatter_from_to_edge(p, ray_dir, light_dir).rgb;
+  vec4 col = vec4(transmittance, 1) * camera_sample;
   col.rgb *= phase;
   return col;
 
@@ -459,14 +477,14 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
       // if (planet_ray.x > 0 && planet_ray.y > 0) dir *= -1;
     float angle_to_sun = (dot(dir, normalize(pos-atmosphere_position))+1)*0.5;
     float altitude = (length(pos-atmosphere_position)-planet_radius) / (atmosphere_thickness);//(2730000 - 1000000);
-    vec3 trans = sample_transmittance_lut(angle_to_sun, altitude*0.000001);
+    // vec3 trans = sample_transmittance_lut(angle_to_sun, altitude*0.000001);
     // if (t_in <= 0) {
     //   trans = max(sample_transmittance_lut(
     //       (dot(dir, normalize(start_pos-atmosphere_position))+1)*0.5,
     //       (length(start_pos-atmosphere_position) - planet_radius) / atmosphere_thickness
     //   ), 0.0001) / trans;
     // }
-    transmittance = trans*sclar;
+    // transmittance = trans*sclar;
     } else {
       prev_dens = dens;
       dens = sample_atmo_density(pos, (distance_along > 3000));
@@ -490,8 +508,8 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
     // vec2 planet_occ = ray_sphere(pos, light_dir, planet_radius, atmosphere_position);
     float angle_to_sun = (dot(light_dir, normalize(pos-atmosphere_position))+1)*0.5;
     float altitude = (length(pos-atmosphere_position) - planet_radius) / atmosphere_thickness;//(2730000 - 1000000);
-    vec3 light_transmittance =
-      sample_transmittance_lut(angle_to_sun, altitude) * sclar;
+    vec3 light_transmittance = vec3(1);
+      // sample_transmittance_lut(angle_to_sun, altitude) * sclar;
     // if (planet_occ.x > 0.0 || planet_occ.y > 0.0) light_transmittance = vec3(0);
     // light_transmittance = vec3(angle_to_sun*2-1);
 
