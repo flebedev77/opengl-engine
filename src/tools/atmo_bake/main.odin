@@ -350,6 +350,9 @@ main :: proc() {
       rl.EndDrawing()
   }
 
+  bruneton_clean()
+  rl.UnloadRenderTexture(export_rt)
+
   rl.CloseWindow()
 }
 

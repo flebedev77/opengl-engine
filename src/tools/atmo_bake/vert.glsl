@@ -7,13 +7,13 @@ in vec4 vertexColor;
 
 uniform mat4 mvp;
 
-out vec2 fragTexCoord;
+out vec2 frag_uv;
 out vec4 fragColor;
 
 
 void main()
 {
-    fragTexCoord = vertexTexCoord;
+    frag_uv = vertexTexCoord;
     fragColor = vertexColor;
 
     gl_Position = mvp*vec4(vertexPosition, 1.0);

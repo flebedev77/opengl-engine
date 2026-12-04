@@ -31,11 +31,16 @@ LoadRenderTextureF16 :: proc(w, h: i32) -> rl.RenderTexture2D {
 }
 
 bake_params: struct {
+  // Inscatter
   view_sun_cos,
   sun_zenith_cos,
   view_zenith_cos,
-  altitude: i32
-} = {8, 32, 128, 32}
+  altitude,
+  // Transmittance
+  trans_view_zenith_cos,
+  trans_altitude: i32
+} = {8, 32, 128, 32, // Inscatter
+     128, 64} // Transmittance
 
 // Dimension	             Size	 Texture axis
 // ν (view-sun cosine)	    8	     x (packed)
@@ -50,6 +55,7 @@ table_z_res := bake_params.view_sun_cos * bake_params.sun_zenith_cos,
             bake_params.altitude
 
 fbuff_slices: [dynamic]rl.RenderTexture2D
+transmittance_lut_fb: rl.RenderTexture2D
 
 display_slice_sliderdata: SliderData = {value = 0, min_value = 0, max_value = f32(table_z_res-1)}
 debug_exposure_sliderdata: SliderData = {value = 1, min_value = 0, max_value = f32(10)}
@@ -57,21 +63,48 @@ view_ray_stepsize_sliderdata: SliderData = {value = 0.1, min_value = 0, max_valu
 light_ray_stepsize_sliderdata: SliderData = {value = 0.7, min_value = 0, max_value = 0.5}
 view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512*2}
 light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512*2}
+
 inscatter_shader: rl.Shader
+transmittance_shader: rl.Shader
 
 export_finish_time: time.Time
 INSCATTER_EXPORT_PATH :: "./inscatter.bin"
+TRANSMITTANCE_EXPORT_PATH :: "./transmittance.bin"
+
+bake_lut_display_dropdown: DropdownData
+
+BakeLutDisplayIndex :: enum u8 {
+  Inscatter,
+  Transmittance
+}
 
 bruneton_init :: proc() {
   for i in 0..<table_z_res {
     fmt.printfln("Creating %dx%d slice(%d) inscattering lut", table_x_res, table_y_res, i)
     append(&fbuff_slices, LoadRenderTextureF16(table_x_res, table_y_res))
   }
+  transmittance_lut_fb = LoadRenderTextureF16(bake_params.trans_view_zenith_cos, bake_params.trans_altitude)
+
   inscatter_shader = rl.LoadShaderFromMemory(
     #load("./vert.glsl"),
     #load("./inscatter_precompute.glsl")
   )
+  transmittance_shader = rl.LoadShaderFromMemory(
+    #load("./vert.glsl"),
+    #load("./transmittance_precompute.glsl")
+  )
   assert(rl.IsShaderValid(inscatter_shader), "Inscatter shader is not valid")
+  assert(rl.IsShaderValid(transmittance_shader), "Transmittance shader is not valid")
+}
+
+bruneton_clean :: proc() {
+  for slice in fbuff_slices {
+    rl.UnloadRenderTexture(slice)
+  }
+  delete(fbuff_slices)
+  rl.UnloadRenderTexture(transmittance_lut_fb)
+  rl.UnloadShader(inscatter_shader)
+  rl.UnloadShader(transmittance_shader)
 }
 
 bruneton :: proc() {
@@ -93,7 +126,24 @@ bruneton :: proc() {
   }
   if button({window_size.x - 200, window_size.y - 100, 180, 40}, "Bake", 15) {
     lut_res := Vec3{f32(table_x_res), f32(table_y_res), f32(table_z_res)}
+    trans_lut_res := Vec2{f32(bake_params.trans_view_zenith_cos), f32(bake_params.trans_altitude)}
     debug_int := i32(rl.IsKeyDown(.SPACE))
+    view_stepcount := i32(view_ray_stepcount_sliderdata.value)
+    light_stepcount := i32(light_ray_stepcount_sliderdata.value)
+
+    // Transmittance
+    rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "view_ray_samples"), &view_stepcount, .INT)
+    rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "light_ray_samples"), &light_stepcount, .INT)
+    rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "lut_resolution"), &trans_lut_res, .VEC2)
+
+    rl.BeginTextureMode(transmittance_lut_fb)
+    rl.BeginShaderMode(transmittance_shader)
+    rl.ClearBackground(rl.BLANK)
+    rl.DrawRectangle(0, 0, transmittance_lut_fb.texture.width, transmittance_lut_fb.texture.height, rl.WHITE)
+    rl.EndShaderMode()
+    rl.EndTextureMode()
+
+    // Inscatter
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_sun_cos_res"), &bake_params.view_sun_cos, .INT)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "sun_zenith_cos_res"), &bake_params.sun_zenith_cos, .INT)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "lut_resolution"), &lut_res, .VEC3)
@@ -103,8 +153,6 @@ bruneton :: proc() {
     // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_step_size"), &view_ray_stepsize_sliderdata.value, .FLOAT)
     // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_step_size"), &light_ray_stepsize_sliderdata.value, .FLOAT)
 
-    view_stepcount := i32(view_ray_stepcount_sliderdata.value)
-    light_stepcount := i32(light_ray_stepcount_sliderdata.value)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_ray_samples"), &view_stepcount, .INT)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_ray_samples"), &light_stepcount, .INT)
 
@@ -122,43 +170,77 @@ bruneton :: proc() {
 }
 
   if button({window_size.x-200, 20, 180, 70}, "Export", 20) {
-    fmt.printfln("Exporting inscatter 3D LUT to %s", INSCATTER_EXPORT_PATH)
+    {
+      fmt.printfln("Exporting inscatter 3D LUT to " + INSCATTER_EXPORT_PATH)
 
-    if os.exists(INSCATTER_EXPORT_PATH) do os.remove(INSCATTER_EXPORT_PATH)
+      if os.exists(INSCATTER_EXPORT_PATH) do os.remove(INSCATTER_EXPORT_PATH)
 
-    fd, err := os.open(INSCATTER_EXPORT_PATH, {.Read, .Write, .Create, .Trunc})
-    file_stat, stat_err := os.stat(INSCATTER_EXPORT_PATH, context.temp_allocator)
-    defer os.close(fd)
-    assert(stat_err == nil, "Failed to stat inscatter output file")
-    if err != nil {
-      fmt.eprintfln("Failed to open %s to export", INSCATTER_EXPORT_PATH)
+        fd, err := os.open(INSCATTER_EXPORT_PATH, {.Read, .Write, .Create, .Trunc})
+        file_stat, stat_err := os.stat(INSCATTER_EXPORT_PATH, context.temp_allocator)
+        defer os.close(fd)
+        assert(stat_err == nil, "Failed to stat inscatter output file")
+        if err != nil {
+          fmt.eprintfln("Failed to open %s to export", INSCATTER_EXPORT_PATH)
+        }
+
+
+
+        channels := i32(4)
+        curr_time := time.now()._nsec
+        os.write_ptr(fd, &file_stat.modification_time._nsec, 8)
+        os.write_ptr(fd, &table_x_res, 4)
+        os.write_ptr(fd, &table_y_res, 4)
+        os.write_ptr(fd, &table_z_res, 4)
+        os.write_ptr(fd, &channels, 4)
+        for i in 0..<table_z_res {
+          fmt.printfln("Exporting slice(%d) of LUT(%dx%dx%dx%d -> %dx%dx%d)", i,
+            bake_params.view_sun_cos, bake_params.sun_zenith_cos, bake_params.view_zenith_cos, bake_params.altitude,
+            table_x_res, table_y_res, table_z_res)
+          img_data := rl.LoadImageFromTexture(fbuff_slices[i].texture)
+          defer rl.UnloadImage(img_data)
+          assert(img_data.width == table_x_res, "FBO width is not what it should be")
+          assert(img_data.height == table_y_res, "FBO height is not what it should be")
+          os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
+        }
     }
-    
 
+    {
+      fmt.printfln("Exporting transmittance 2D LUT to " + TRANSMITTANCE_EXPORT_PATH)
 
-    channels := i32(4)
-    curr_time := time.now()._nsec
-    os.write_ptr(fd, &file_stat.creation_time._nsec, 8)
-    os.write_ptr(fd, &table_x_res, 4)
-    os.write_ptr(fd, &table_y_res, 4)
-    os.write_ptr(fd, &table_z_res, 4)
-    os.write_ptr(fd, &channels, 4)
-    for i in 0..<table_z_res {
-      fmt.printfln("Exporting slice(%d) of LUT(%dx%dx%dx%d -> %dx%dx%d)", i,
-        bake_params.view_sun_cos, bake_params.sun_zenith_cos, bake_params.view_zenith_cos, bake_params.altitude,
-        table_x_res, table_y_res, table_z_res)
-      img_data := rl.LoadImageFromTexture(fbuff_slices[i].texture)
-      defer rl.UnloadImage(img_data)
-      assert(img_data.width == table_x_res, "FBO width is not what it should be")
-      assert(img_data.height == table_y_res, "FBO height is not what it should be")
-      os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
+      if os.exists(TRANSMITTANCE_EXPORT_PATH) do os.remove(TRANSMITTANCE_EXPORT_PATH)
+
+        fd, err := os.open(TRANSMITTANCE_EXPORT_PATH, {.Read, .Write, .Create, .Trunc})
+        file_stat, stat_err := os.stat(TRANSMITTANCE_EXPORT_PATH, context.temp_allocator)
+        defer os.close(fd)
+        assert(stat_err == nil, "Failed to stat transmittance output file")
+        if err != nil {
+          fmt.eprintfln("Failed to open %s to export", TRANSMITTANCE_EXPORT_PATH)
+        }
+
+        channels := i32(4)
+        os.write_ptr(fd, &file_stat.modification_time._nsec, 8)
+        os.write_ptr(fd, &bake_params.trans_view_zenith_cos, 4)
+        os.write_ptr(fd, &bake_params.trans_altitude, 4)
+        os.write_ptr(fd, &channels, 4)
+
+        img_data := rl.LoadImageFromTexture(transmittance_lut_fb.texture)
+
+        assert(bake_params.trans_view_zenith_cos == i32(img_data.width), "Incorrect width of transmittance lut")
+        assert(bake_params.trans_altitude == i32(img_data.height), "Incorrect height of transmittance lut")
+
+        defer rl.UnloadImage(img_data)
+        os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
     }
+
     export_finish_time = time.now()
   }
 
 
   rl.BeginBlendMode(rl.BlendMode.ALPHA)
   rt := &fbuff_slices[clamp(i32(display_slice_sliderdata.value), 0, i32(len(fbuff_slices)-1))]
+  if BakeLutDisplayIndex(bake_lut_display_dropdown.selected_index) == BakeLutDisplayIndex.Transmittance {
+    rt = &transmittance_lut_fb
+  }
   rl.DrawTexturePro(rt.texture, {0, 0, f32(rt.texture.width), f32(rt.texture.height)},
     rt_pos, {0,0}, 0, rl.WHITE)
   rl.EndBlendMode()
@@ -169,10 +251,18 @@ bruneton :: proc() {
       window_size.x/2 - popup_s.x/2,
       window_size.y/2 - popup_s.y/2
     }, {popup_s.x, popup_s.y}, pal.window_background)
+    {
     text := cstring("Export finished (" + INSCATTER_EXPORT_PATH + ")")
     textw := rl.MeasureText(text, 40)
     rl.DrawText(text,
-      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2), 40, rl.WHITE)
+      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) - 20, 40, rl.WHITE)
+    }
+    {
+    text := cstring("Export finished (" + TRANSMITTANCE_EXPORT_PATH + ")")
+    textw := rl.MeasureText(text, 40)
+    rl.DrawText(text,
+      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) + 20, 40, rl.WHITE)
+    }
   }
 
   rl.DrawText(rl.TextFormat("Slice %d", i32(display_slice_sliderdata.value)),
@@ -198,4 +288,6 @@ bruneton :: proc() {
   rl.DrawText(rl.TextFormat("Light ray step-count %d", i32(light_ray_stepcount_sliderdata.value)),
     20, i32(window_size.y - 680), 12, rl.BLACK)
   slider({20, window_size.y - 650, 230, 10}, &light_ray_stepcount_sliderdata)
+
+  dropdown({30, 160, 100, 30}, {{text="Inscatter"}, {text="Transmittance"}}, &bake_lut_display_dropdown)
 }
