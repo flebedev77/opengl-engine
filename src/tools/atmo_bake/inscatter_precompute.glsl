@@ -16,9 +16,12 @@ uniform float debug_exposure;
 
 const vec3 planet_position = vec3(0);
 const float planet_radius = 10;
-const float atmosphere_thickness = planet_radius * 100/6000; // 100km karman line
+const float earth_radius = 6000; // in km
+const float atmosphere_karman_altitude = earth_radius * (55.0/1000.0);//100; // in km
+const float mie_karman_altitude = 5; // in km
+const float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/earth_radius; // 100km karman line
                                                              // 6000km earth radius
-const float mie_layer_thickness = planet_radius * 5/6000; // 5km aerosol karman line
+const float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
 const float value_at_karman_line = 0.002;
 
 uniform int view_ray_samples;// = 64;
