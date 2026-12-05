@@ -62,10 +62,11 @@ float sample_mie_density(vec3 p) {
   return max(v, 0);
 }
 
+const float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
+
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); 
   // view_zenith_cos += 0.5;
-  float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
   float distance_to_horizon = float(p.y) / (lut_resolution.y-1);
   distance_to_horizon *= max_distance_to_horizon;
   float altitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;

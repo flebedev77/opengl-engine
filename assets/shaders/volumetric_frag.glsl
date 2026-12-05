@@ -339,11 +339,11 @@ float sample_atmo_density(vec3 p, bool far) {
   return max(v, 0);
 }
 
+float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
 vec3 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
   vec3 local_zenith = normalize(p-atmosphere_position);
 
   float r = length(p-atmosphere_position);
-  float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
   float distance_to_horizon = sqrt(max(r * r - planet_radius * planet_radius, 0));
 
   float view_zenith_cos = clamp(dot(ray_dir, local_zenith), -1, 1);
@@ -366,39 +366,80 @@ vec3 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
 float first_hit_distance = 1.0 / 0.0;//1e19; // Apparently infinity?
 vec3 scatter_lut_size = textureSize(atmo_scatter_lut_texture, 0);
 
-vec4 sample_inscatter_lut(float xv, float xs, float ym, float za) {
-  float Nv = 8; // view_sun_cos_res
-  float Ns = 32; // sun_zenith_cos_res 
-  float Nx = scatter_lut_size.x;
-  float Ny = scatter_lut_size.y;
-  float Nz = scatter_lut_size.z;
-    float x0 = floor(xs) ;
-    float x1 = min(x0 + 1.0, Ns - 1.0);
-    float fx = fract(xs);
-    vec3 a = vec3((xv + x0*Nv + 0.5)/Nx, (ym + 0.5)/Ny, (za + 0.5)/Nz);
-    vec3 b = vec3((xv + x1*Nv + 0.5)/Nx, (ym + 0.5)/Ny, (za + 0.5)/Nz);
-    return mix(texture(atmo_scatter_lut_texture, a), texture(atmo_scatter_lut_texture, b), fx);
+#define NU_RES 8
+#define MU_S_RES 32
+#define MU_RES 128
+#define R_RES 32
+
+vec4 sample_inscatter_lut(float nu_x, float mus_x, float u_mu, float u_r) {
+  float Nv = NU_RES;
+  float Ns = MU_S_RES;
+  vec3 size = vec3(scatter_lut_size);
+
+  float xv = clamp(nu_x,  0.0, 1.0) * (Nv - 1.0);   // texel index in block
+  float xs = clamp(mus_x, 0.0, 1.0) * (Ns - 1.0);
+
+  float s0 = min(floor(xs), Ns - 2.0);               // keep s0+1 valid
+  float s1 = s0 + 1.0;
+  float fs = xs - s0;
+
+  vec3 a = vec3((xv + s0 * Nv + 0.5) / size.x, u_mu, u_r);
+  vec3 b = vec3((xv + s1 * Nv + 0.5) / size.x, u_mu, u_r);
+  return mix(texture(atmo_scatter_lut_texture, a),
+             texture(atmo_scatter_lut_texture, b), fs);
 }
 
-vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir) {
+
+float get_texture_coord_from_unit_range(float x, int texture_size) {
+  return 0.5 / float(texture_size) + x * (1.0 - 1.0 / float(texture_size));
+}
+
+vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir, bool intersects_ground) {
   vec3 planet_normal = normalize(cam_pos-atmosphere_position);
   float view_sun_cos = (dot(ray_dir, light_dir)+1)*0.5;
   float sun_zenith_cos = (dot(light_dir, planet_normal)+1)*0.5;
-  float view_zenith_cos = (dot(ray_dir, planet_normal)+1)*0.5;
-  float altitude = (length(cam_pos - atmosphere_position) - planet_radius) / atmosphere_thickness;
-  float x_packed = sun_zenith_cos + 32/scatter_lut_size.x * view_sun_cos;
+  float view_zenith_cos = dot(ray_dir, planet_normal);
+  float r = length(cam_pos-atmosphere_position);
+  float distance_to_horizon = sqrt(max(r * r - planet_radius * planet_radius, 0));
+  float altitude = get_texture_coord_from_unit_range(
+      distance_to_horizon/max_distance_to_horizon,
+      R_RES
+  );
+
+  float r_mu = r * view_zenith_cos;
+  float intersection_discriminant = r_mu * r_mu - r * r + planet_radius * planet_radius;
+  if (intersects_ground) { //view_zenith_cos < 0.0 && intersection_discriminant > 0.0) {
+    // Distance to the ground for the ray (r,mu), and its minimum and maximum
+    // values over all mu - obtained for (r,-1) and (r,mu_horizon).
+    float d = -r_mu - sqrt(max(intersection_discriminant, 0.0));
+    float d_min = r - planet_radius;
+    float d_max = distance_to_horizon;
+    view_zenith_cos = 0.5 - 0.5 * get_texture_coord_from_unit_range(
+        d_max == d_min ? 0.0 : (d - d_min) / (d_max - d_min),
+        MU_RES/2
+    );
+  } else {
+    // Distance to the top atmosphere boundary for the ray (r,mu), and its
+    // minimum and maximum values over all mu - obtained for (r,1) and
+    // (r,mu_horizon).
+    float d = -r_mu + sqrt(max(0.0, intersection_discriminant + max_distance_to_horizon * max_distance_to_horizon));
+    float d_min = (planet_radius+atmosphere_thickness) - r;
+    float d_max = distance_to_horizon + max_distance_to_horizon;
+    view_zenith_cos = 0.5 + 0.5 * get_texture_coord_from_unit_range(
+        (d - d_min) / (d_max - d_min),
+        MU_RES/2
+    );
+  }
 
   return sample_inscatter_lut(
-      view_sun_cos*8,
-      sun_zenith_cos*32,
-      view_zenith_cos*128,
-      altitude*32
+      view_sun_cos,
+      sun_zenith_cos,
+      view_zenith_cos,
+      altitude
   );
 }
 
 vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length, float start_transmittance) {
-  // return vec4(vec3(1), 0.8);
-  // return vec4(vec3(0.494, 0.545, 0.729)*1.1, 1-exp(-ray_length * 0.0001) );
   vec3 transmittance = vec3(start_transmittance); // Absobtion and out scattering
   vec3 scattering = vec3(0); // Really just in scattering
 
@@ -412,8 +453,6 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
   vec2 planet_ray = ray_sphere(camera_world_pos, ray_dir, planet_radius, atmosphere_position);
 
-  // light_dens +=  texture(atmo_scatter_lut_texture, vec3(planet_ray.xy, atmo_ray.y)).rgb;
-
   vec3 light_dir = normalize(light_pos);
 
   vec3 camera_atmo_pos = camera_world_pos + ray_dir * t_in;
@@ -422,16 +461,24 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
   float phase = 0.75 * (1.0 + cos_theta * cos_theta);
   // float phase = (3/(16*PI)) * (1.0 + cos_theta * cos_theta);
 
-  vec4 camera_sample = bruneton_inscatter_from_to_edge(camera_atmo_pos, ray_dir, light_dir);
+  float mu = dot(ray_dir, normalize(camera_atmo_pos-atmosphere_position));
+  float r = length(camera_atmo_pos-atmosphere_position);
+  float r_mu = r * mu;
+  float intersection_discriminant = r_mu * r_mu - r * r + planet_radius * planet_radius;
+  bool intersects_ground = (mu < 0.0 && intersection_discriminant >= 0.0);
+  vec4 camera_sample = bruneton_inscatter_from_to_edge(camera_atmo_pos, ray_dir, light_dir,
+      intersects_ground);
+
     vec3 p = camera_world_pos + ray_dir * ray_length;
     if (ray_length < t_in) p = camera_atmo_pos;
+
     vec3 local_zenith = normalize(p-atmosphere_position);
     vec3 transmittance_dir = ray_dir;
 
+    mu = dot(ray_dir, local_zenith);
 
     vec3 transmittance_diff = vec3(0);
-    float mu = dot(ray_dir, local_zenith);
-    if (mu <= 0.0) {
+    if (intersects_ground){//mu <= 0.0) {
       vec3 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_atmo_pos);
       vec3 transmittance_p = sample_transmittance_lut(-transmittance_dir, p);
       transmittance_diff = transmittance_p / max(transmittance_cam, vec3(1e-6));
@@ -440,7 +487,8 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
       vec3 transmittance_p = sample_transmittance_lut(transmittance_dir, p);
       transmittance_diff = transmittance_cam / max(transmittance_p, vec3(1e-6));
     }
-    camera_sample.rgb -= transmittance_diff * bruneton_inscatter_from_to_edge(p, ray_dir, light_dir).rgb;
+    transmittance_diff = min(transmittance_diff, vec3(1.0));
+    camera_sample.rgb -= transmittance_diff * bruneton_inscatter_from_to_edge(p, ray_dir, light_dir, intersects_ground).rgb;
   vec4 col = vec4(transmittance, 1) * camera_sample;
   col.rgb *= phase;
   return col;

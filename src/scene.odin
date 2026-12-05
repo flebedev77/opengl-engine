@@ -193,12 +193,11 @@ scene_init :: proc(scene: ^Scene, renderer: ^Renderer) {
 
   cube_mesh := mesh_make_cube(default_material, {0, 0, 0})
   cube_mesh.model_matrix = translation_matrix({1, 0, 1})
-  cube_mesh.model_matrix *= scale_matrix({1, 0.8, 1})
+  cube_mesh.model_matrix *= scale_matrix({1000, 1000000.8, 1000})
   // textures_delete(albedo_texture, grass_texture)
 
   append(&scene.meshes, cube_mesh)
   append(&scene.meshes, light_mesh)
-
 
   // ground_mesh := asset_loader_obj_mesh("assets/models/terrain.obj", ground_material)
   scl := f32(850)
@@ -237,7 +236,7 @@ scene_init :: proc(scene: ^Scene, renderer: ^Renderer) {
 
   planet_mesh := asset_loader_obj_mesh("assets/models/planet.obj", ground_material)
   planet_mesh.model_matrix *= translation_matrix({0, -1000000-2000, 0})
-  off := f32(580)
+  off := f32(1580)
   planet_mesh.model_matrix *= scale_matrix({1000000+off, 1000000+off, 1000000+off})
   append(&scene.meshes, planet_mesh)
 

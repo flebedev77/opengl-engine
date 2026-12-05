@@ -63,6 +63,12 @@ float sample_mie_density(vec3 p) {
   return max(v, 0);
 }
 
+float get_unit_range_from_texture_coord(float u, int n) {
+  return (u - 0.5 / n) / (1.0 - 1.0 / n);
+}
+
+const float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
+
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); 
   int view_sun_cos = p.x % view_sun_cos_res;
@@ -70,18 +76,39 @@ void main() {
   int view_zenith_cos = p.y;
   int altitude = z;
 
-  float fview_sun_cos = float(view_sun_cos)/float(view_sun_cos_res-1)*2-1;
-  float fsun_zenith_cos = float(sun_zenith_cos)/float(sun_zenith_cos_res-1)*2-1;
-  float fview_zenith_cos = float(view_zenith_cos)/float(lut_resolution.y-1)*2-1;
-  float faltitude = float(altitude)/float(lut_resolution.z-1);
+  float x_vs = float(view_sun_cos)/float(view_sun_cos_res-1);
+  float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res-1);
+  float y_vz = float(view_zenith_cos+0.5)/float(lut_resolution.y);
+  float z_a = float(altitude)/float(lut_resolution.z-1);
   
+  float distance_to_horizon = z_a * max_distance_to_horizon;
+
+  float faltitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;;
+
+  if (y_vz < 0.5) {            // ray intersects ground
+    float d_min = faltitude;
+    float d_max = distance_to_horizon;
+    float d = d_min + (d_max - d_min) *
+      get_unit_range_from_texture_coord(1.0 - 2.0 * y_vz, int(lut_resolution.y/2));
+    y_vz = (d == 0.0) ? -1.0 : clamp(-(distance_to_horizon*distance_to_horizon + d*d) / (2.0*(faltitude+planet_radius)*d), -1.0, 1.0);
+  } else {                       // ray misses ground
+    float d_min = atmosphere_thickness - faltitude;
+    float d_max = distance_to_horizon+max_distance_to_horizon;
+    float d = d_min + (d_max - d_min) *
+      get_unit_range_from_texture_coord(2.0 * y_vz - 1.0, int(lut_resolution.y/2));
+    y_vz = (d == 0.0) ? 1.0 : clamp((max_distance_to_horizon*max_distance_to_horizon - distance_to_horizon*distance_to_horizon - d*d) / (2.0*(faltitude+planet_radius)*d), -1.0, 1.0);
+  }
+
+  float fview_sun_cos = x_vs*2-1;
+  float fsun_zenith_cos = x_sz*2-1;
+  float fview_zenith_cos = y_vz;
 
   out_frag_color = vec4(fview_sun_cos, fsun_zenith_cos, fview_zenith_cos, faltitude);
 
 
   vec3 startpos = vec3(
       0, 
-      planet_position.y+planet_radius+faltitude*atmosphere_thickness,
+      planet_position.y+planet_radius+faltitude,
       0
   );
   vec3 pos = startpos;
