@@ -23,7 +23,7 @@ const float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/ea
                                                              // 6000km earth radius
 const float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
 const float value_at_karman_line = 0.002;
-const float mu_s_min = -0.4; // Minimum sun angle baked
+const float mu_s_min = -0.5; // Minimum sun angle baked
 
 uniform int view_ray_samples;// = 64;
 uniform int light_ray_samples;// = 10;

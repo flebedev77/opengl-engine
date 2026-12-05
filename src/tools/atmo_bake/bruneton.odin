@@ -157,13 +157,22 @@ bruneton :: proc() {
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_ray_samples"), &light_stepcount, .INT)
 
     z_loc := rl.GetShaderLocation(inscatter_shader, "z")
+    RENDER_TILES_X :: 4
+    RENDER_TILES_Y :: 4
     for fbo, i in fbuff_slices {
       index := i
       rl.BeginTextureMode(fbo)
       rl.ClearBackground(rl.BLANK)
       rl.BeginShaderMode(inscatter_shader)
       rl.SetShaderValue(inscatter_shader, z_loc, &index, .INT)
-      rl.DrawRectangle(0, 0, fbo.texture.width, fbo.texture.height, rl.WHITE)
+      fbo_width, fbo_height := fbo.texture.width, fbo.texture.height
+      for i in 0..<RENDER_TILES_X {
+        for j in 0..<RENDER_TILES_Y {
+          w, h := fbo_width/RENDER_TILES_X, fbo_height/RENDER_TILES_Y
+          rl.DrawRectangle(i32(i)*w, i32(j)*h, w, h, rl.WHITE)
+          rlgl.DrawRenderBatchActive()
+        }
+      }
       rl.EndShaderMode()
       rl.EndTextureMode()
     }

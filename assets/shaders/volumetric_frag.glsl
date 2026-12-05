@@ -51,7 +51,7 @@ float planet_radius = 1000000;
 // const float cloud_minimum_height = -3500;
 
 const float esm_k = 120;
-const float mu_s_min = -0.4; // Minimum sun angle baked
+const float mu_s_min = -0.5; // Minimum sun angle baked
 
 ivec3 base_cloud_noise_size = ivec3(128*6, 3, 128*6);
 // ivec3 base_cloud_noise_size = ivec3(8192, 1, 4096);
