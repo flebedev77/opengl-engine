@@ -30,6 +30,10 @@ float light_step_size;// = 0.7;
 
 const vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
 
+float rand(vec2 co) {
+    return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453123);
+}
+
 vec2 ray_sphere(vec3 ro, vec3 rd, float sr, vec3 sp) {
     vec3 L = ro - sp;
     float a = dot(rd, rd); 
@@ -60,15 +64,23 @@ float sample_mie_density(vec3 p) {
 
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); 
-  float view_zenith_cos = (float(p.x) / lut_resolution.x) * 2.0 - 1.0;
   // view_zenith_cos += 0.5;
-  float altitude = float(p.y) / lut_resolution.y;
+  float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
+  float distance_to_horizon = float(p.y) / (lut_resolution.y-1);
+  distance_to_horizon *= max_distance_to_horizon;
+  float altitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;
+
+  float atmo_distance_max = distance_to_horizon + max_distance_to_horizon;
+  float atmo_distance_min = atmosphere_thickness-altitude;
+  float x_norm = float(p.x) / (lut_resolution.x-1);
+  float dist = atmo_distance_min + x_norm * (atmo_distance_max - atmo_distance_min);
+  float view_zenith_cos = (max_distance_to_horizon*max_distance_to_horizon-distance_to_horizon*distance_to_horizon-dist*dist)/max(2*(altitude+planet_radius)*dist, 1e-6);
 
   out_frag_color = vec4(view_zenith_cos, altitude, 0, 1);
 
   vec3 startpos = vec3(
       0, 
-      planet_position.y+planet_radius+altitude*atmosphere_thickness,
+      planet_position.y+planet_radius+altitude,
       0
   );
   vec3 pos = startpos;
@@ -86,6 +98,8 @@ void main() {
   atmo_ray = vec2(max(atmo_ray.x, 0), min(atmo_ray.y, 1e100));
   view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
 
+  float jitter = rand(vec2(x_norm, distance_to_horizon)) * view_step_size;
+
   vec3 transmittance = vec3(1);
   vec3 inscatter = vec3(0);
 
@@ -93,7 +107,7 @@ void main() {
   float distance_travelled = 0;
 
   for (int i = 0; i < view_ray_samples; i++) {
-    pos = startpos + (float(i) + 0.5) * view_dir * view_step_size;
+    pos = startpos + (float(i) + 0.5 + jitter) * view_dir * view_step_size;
     distance_travelled += view_step_size;
     // if (distance_travelled >= pt_in) break;
     rdens = sample_rayleigh_density(pos);

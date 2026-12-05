@@ -31,6 +31,10 @@ float light_step_size;// = 0.7;
 
 const vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
 
+float rand(vec2 co) {
+    return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453123);
+}
+
 vec2 ray_sphere(vec3 ro, vec3 rd, float sr, vec3 sp) {
     vec3 L = ro - sp;
     float a = dot(rd, rd); 
@@ -66,7 +70,6 @@ void main() {
   int view_zenith_cos = p.y;
   int altitude = z;
 
-
   float fview_sun_cos = float(view_sun_cos)/float(view_sun_cos_res-1)*2-1;
   float fsun_zenith_cos = float(sun_zenith_cos)/float(sun_zenith_cos_res-1)*2-1;
   float fview_zenith_cos = float(view_zenith_cos)/float(lut_resolution.y-1)*2-1;
@@ -74,6 +77,7 @@ void main() {
   
 
   out_frag_color = vec4(fview_sun_cos, fsun_zenith_cos, fview_zenith_cos, faltitude);
+
 
   vec3 startpos = vec3(
       0, 
@@ -96,6 +100,7 @@ void main() {
   vec2 atmo_ray = ray_sphere(startpos, view_dir, planet_radius+atmosphere_thickness, planet_position);
   atmo_ray = vec2(max(atmo_ray.x, 0), min(atmo_ray.y, pt_in));
   view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
+  float jitter = rand(vec2(float(p.x), float(p.y))) * view_step_size;
 
   vec3 transmittance = vec3(1);
   vec3 inscatter = vec3(0);
@@ -104,7 +109,7 @@ void main() {
   float distance_travelled = 0;
 
   for (int i = 0; i < view_ray_samples; i++) {
-    pos = startpos + (float(i) + 0.5) * view_dir * view_step_size;
+    pos = startpos + (float(i) + 0.5 + jitter) * view_dir * view_step_size;
     distance_travelled += view_step_size;
     rdens = sample_rayleigh_density(pos);
 

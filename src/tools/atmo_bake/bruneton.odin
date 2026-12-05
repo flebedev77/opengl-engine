@@ -71,7 +71,7 @@ export_finish_time: time.Time
 INSCATTER_EXPORT_PATH :: "./inscatter.bin"
 TRANSMITTANCE_EXPORT_PATH :: "./transmittance.bin"
 
-bake_lut_display_dropdown: DropdownData
+bake_lut_display_dropdown: DropdownData = {selected_index = int(BakeLutDisplayIndex.Transmittance)}
 
 BakeLutDisplayIndex :: enum u8 {
   Inscatter,

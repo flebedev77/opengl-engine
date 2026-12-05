@@ -341,10 +341,20 @@ float sample_atmo_density(vec3 p, bool far) {
 
 vec3 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
   vec3 local_zenith = normalize(p-atmosphere_position);
-  float view_zenith_cos = dot(ray_dir, local_zenith);
+
+  float r = length(p-atmosphere_position);
+  float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
+  float distance_to_horizon = sqrt(max(r * r - planet_radius * planet_radius, 0));
+
+  float view_zenith_cos = clamp(dot(ray_dir, local_zenith), -1, 1);
+  float d_min = (atmosphere_thickness+planet_radius)-r;
+  float d_max = distance_to_horizon+max_distance_to_horizon;
+  float sample_x = -r*view_zenith_cos+sqrt(max(r*r*view_zenith_cos*view_zenith_cos-r*r+pow(atmosphere_thickness+planet_radius, 2), 0));
+  sample_x = (sample_x - d_min) / (d_max - d_min);
+
   vec2 uv = vec2(
-          clamp((view_zenith_cos+1)*0.5, 0, 1),
-          clamp((length(p-atmosphere_position)-planet_radius)/atmosphere_thickness, 0, 1)
+          clamp(sample_x, 0, 1),
+          clamp(distance_to_horizon/max_distance_to_horizon, 0, 1)
   );
   vec2 s = textureSize(atmo_transmittance_lut_texture, 0).xy;
   uv *= s - 1.0;
@@ -410,22 +420,25 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
   float cos_theta = dot(ray_dir, light_dir);
   float phase = 0.75 * (1.0 + cos_theta * cos_theta);
+  // float phase = (3/(16*PI)) * (1.0 + cos_theta * cos_theta);
 
   vec4 camera_sample = bruneton_inscatter_from_to_edge(camera_atmo_pos, ray_dir, light_dir);
-    vec3 p = camera_atmo_pos + ray_dir * ray_length;
+    vec3 p = camera_world_pos + ray_dir * ray_length;
+    if (ray_length < t_in) p = camera_atmo_pos;
     vec3 local_zenith = normalize(p-atmosphere_position);
     vec3 transmittance_dir = ray_dir;
 
 
     vec3 transmittance_diff = vec3(0);
-    if (dot(ray_dir, local_zenith) < 0) {
-      vec3 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_world_pos);
+    float mu = dot(ray_dir, local_zenith);
+    if (mu <= 0.0) {
+      vec3 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_atmo_pos);
       vec3 transmittance_p = sample_transmittance_lut(-transmittance_dir, p);
-      transmittance_diff = transmittance_p / max(transmittance_cam, vec3(1e-4));
+      transmittance_diff = transmittance_p / max(transmittance_cam, vec3(1e-6));
     } else {
-      vec3 transmittance_cam = sample_transmittance_lut(transmittance_dir, camera_world_pos);
+      vec3 transmittance_cam = sample_transmittance_lut(transmittance_dir, camera_atmo_pos);
       vec3 transmittance_p = sample_transmittance_lut(transmittance_dir, p);
-      transmittance_diff = transmittance_cam / max(transmittance_p, vec3(1e-4));
+      transmittance_diff = transmittance_cam / max(transmittance_p, vec3(1e-6));
     }
     camera_sample.rgb -= transmittance_diff * bruneton_inscatter_from_to_edge(p, ray_dir, light_dir).rgb;
   vec4 col = vec4(transmittance, 1) * camera_sample;
