@@ -78,15 +78,16 @@ void main() {
   int altitude = z;
 
   float x_vs = float(view_sun_cos)/float(view_sun_cos_res-1);
-  float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res-1);
-  float y_vz = float(view_zenith_cos+0.5)/float(lut_resolution.y);
+  float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res);
+  float y_vz = float(view_zenith_cos+0.49)/float(lut_resolution.y);
   float z_a = float(altitude)/float(lut_resolution.z-1);
   
   float distance_to_horizon = z_a * max_distance_to_horizon;
 
   float faltitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;;
 
-  if (y_vz < 0.5) {            // ray intersects ground
+  bool intersects_ground = (y_vz < 0.5);
+  if (intersects_ground) {            // ray intersects ground
     float d_min = faltitude;
     float d_max = distance_to_horizon;
     float d = d_min + (d_max - d_min) *
