@@ -16,14 +16,6 @@ float rand(vec2 co){
     return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
 }
 
-
-vec3 reconstruct_position(vec2 uv, float non_linear_depth) {
-  vec2 ndc = uv * 2 - 1;
-  vec4 clip = vec4(ndc.x, ndc.y, non_linear_depth, 1);
-  vec4 view = inv_projection_matrix * clip;
-  return view.xyz / view.w;
-}
-
 void main() {
   vec2 res_to_unit = vec2(1) / textureSize(input_texture, 0);
   float depth = texture(input_texture, frag_uv).r;
