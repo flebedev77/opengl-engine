@@ -51,6 +51,7 @@ float planet_radius = 1000000;
 // const float cloud_minimum_height = -3500;
 
 const float esm_k = 120;
+const float mu_s_min = -0.4; // Minimum sun angle baked
 
 ivec3 base_cloud_noise_size = ivec3(128*6, 3, 128*6);
 // ivec3 base_cloud_noise_size = ivec3(8192, 1, 4096);
@@ -393,13 +394,21 @@ vec4 sample_inscatter_lut(float nu_x, float mus_x, float u_mu, float u_r) {
 float get_texture_coord_from_unit_range(float x, int texture_size) {
   return 0.5 / float(texture_size) + x * (1.0 - 1.0 / float(texture_size));
 }
+float distance_to_top_atmosphere_boundary(float r, float mu) {
+  float top_radius = planet_radius+atmosphere_thickness;
+  // assert(r <= top_radius);
+  // assert(mu >= -1.0 && mu <= 1.0);
+  float discriminant = r * r * (mu * mu - 1.0) +
+      top_radius * top_radius;
+  return max(-r * mu + sqrt(max(discriminant, 0)), 0);
+}
 
 vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir, bool intersects_ground) {
   vec3 planet_normal = normalize(cam_pos-atmosphere_position);
   float view_sun_cos = (dot(ray_dir, light_dir)+1)*0.5;
-  float sun_zenith_cos = (dot(light_dir, planet_normal)+1)*0.5;
+  float sun_zenith_cos = dot(light_dir, planet_normal);
   float view_zenith_cos = dot(ray_dir, planet_normal);
-  float r = length(cam_pos-atmosphere_position);
+  float r = clamp(length(cam_pos-atmosphere_position), planet_radius, planet_radius+atmosphere_thickness);
   float distance_to_horizon = sqrt(max(r * r - planet_radius * planet_radius, 0));
   float altitude = get_texture_coord_from_unit_range(
       distance_to_horizon/max_distance_to_horizon,
@@ -415,7 +424,7 @@ vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir,
     float d_min = r - planet_radius;
     float d_max = distance_to_horizon;
     view_zenith_cos = 0.5 - 0.5 * get_texture_coord_from_unit_range(
-        d_max == d_min ? 0.0 : (d - d_min) / (d_max - d_min),
+        d_max == d_min ? 0.0 : clamp((d - d_min) / (d_max - d_min), 0, 1),
         MU_RES/2
     );
   } else {
@@ -431,8 +440,20 @@ vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir,
     );
   }
 
+  float d = distance_to_top_atmosphere_boundary(planet_radius, sun_zenith_cos);
+  float d_min = atmosphere_thickness;
+  float d_max = max_distance_to_horizon;
+  float a = (d - d_min) / (d_max - d_min);
+  float D = distance_to_top_atmosphere_boundary(planet_radius, mu_s_min);
+  float A = (D - d_min) / (d_max - d_min);
+  // An ad-hoc function equal to 0 for mu_s = mu_s_min (because then d = D and
+  // thus a = A), equal to 1 for mu_s = 1 (because then d = d_min and thus
+  // a = 0), and with a large slope around mu_s = 0, to get more texture 
+  // samples near the horizon.
+  sun_zenith_cos = max(1.0 - a / A, 0.0) / (1.0 + a);
+
   return sample_inscatter_lut(
-      view_sun_cos,
+      clamp(view_sun_cos, -1, 1),
       sun_zenith_cos,
       view_zenith_cos,
       altitude

@@ -23,6 +23,7 @@ const float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/ea
                                                              // 6000km earth radius
 const float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
 const float value_at_karman_line = 0.002;
+const float mu_s_min = -0.4; // Minimum sun angle baked
 
 uniform int view_ray_samples;// = 64;
 uniform int light_ray_samples;// = 10;
@@ -99,8 +100,23 @@ void main() {
     y_vz = (d == 0.0) ? 1.0 : clamp((max_distance_to_horizon*max_distance_to_horizon - distance_to_horizon*distance_to_horizon - d*d) / (2.0*(faltitude+planet_radius)*d), -1.0, 1.0);
   }
 
-  float fview_sun_cos = x_vs*2-1;
-  float fsun_zenith_cos = x_sz*2-1;
+  float r = faltitude+planet_radius;
+  float x_mu_s = x_sz;
+  float d_min = atmosphere_thickness;
+  float d_max = max_distance_to_horizon;
+  float discriminant = planet_radius * planet_radius * (mu_s_min * mu_s_min - 1.0) +
+      pow(planet_radius+atmosphere_thickness, 2);
+  float D = max(-planet_radius * mu_s_min + sqrt(max(discriminant, 0.0)), 0.0);
+  // float D = DistanceToTopAtmosphereBoundary(
+  //     atmosphere, atmosphere.bottom_radius, atmosphere.mu_s_min);
+  float A = (D - d_min) / (d_max - d_min);
+  float a = (A - x_mu_s * A) / (1.0 + x_mu_s * A);
+  float d = d_min + min(a, A) * (d_max - d_min);
+  float mu_s = d == 0.0 ? float(1.0) :
+    clamp((max_distance_to_horizon * max_distance_to_horizon - d * d) / (2.0 * planet_radius * d), -1, 1);
+
+  float fview_sun_cos = clamp(x_vs*2-1, -1, 1);
+  float fsun_zenith_cos = mu_s;//x_sz*2-1;
   float fview_zenith_cos = y_vz;
 
   out_frag_color = vec4(fview_sun_cos, fsun_zenith_cos, fview_zenith_cos, faltitude);
