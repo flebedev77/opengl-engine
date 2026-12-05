@@ -61,7 +61,7 @@ display_slice_sliderdata: SliderData = {value = 0, min_value = 0, max_value = f3
 debug_exposure_sliderdata: SliderData = {value = 1, min_value = 0, max_value = f32(10)}
 view_ray_stepsize_sliderdata: SliderData = {value = 0.1, min_value = 0, max_value = 0.5}
 light_ray_stepsize_sliderdata: SliderData = {value = 0.7, min_value = 0, max_value = 0.5}
-view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512*2}
+view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512*2*2}
 light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512*2}
 
 inscatter_shader: rl.Shader
@@ -70,6 +70,10 @@ transmittance_shader: rl.Shader
 export_finish_time: time.Time
 INSCATTER_EXPORT_PATH :: "./inscatter.bin"
 TRANSMITTANCE_EXPORT_PATH :: "./transmittance.bin"
+
+
+RENDER_TILES_X :: 8
+RENDER_TILES_Y :: 8
 
 bake_lut_display_dropdown: DropdownData = {selected_index = int(BakeLutDisplayIndex.Inscatter)}
 
@@ -139,7 +143,19 @@ bruneton :: proc() {
     rl.BeginTextureMode(transmittance_lut_fb)
     rl.BeginShaderMode(transmittance_shader)
     rl.ClearBackground(rl.BLANK)
-    rl.DrawRectangle(0, 0, transmittance_lut_fb.texture.width, transmittance_lut_fb.texture.height, rl.WHITE)
+    // rl.DrawRectangle(0, 0, transmittance_lut_fb.texture.width, transmittance_lut_fb.texture.height, rl.WHITE)
+    // rlgl.DrawRenderBatchActive()
+    {
+      fbo_width, fbo_height := transmittance_lut_fb.texture.width, transmittance_lut_fb.texture.height
+      for i in 0..<RENDER_TILES_X {
+        for j in 0..<RENDER_TILES_Y {
+          w, h := fbo_width/RENDER_TILES_X, fbo_height/RENDER_TILES_Y
+          rl.DrawRectangle(i32(i)*w, i32(j)*h, w, h, rl.WHITE)
+          rlgl.DrawRenderBatchActive()
+          fmt.printfln("[Transmittance] Tile %dx%d completed (%0.2f%%)", i+1, j+1, 100*f32((i)*RENDER_TILES_X + (j))/(RENDER_TILES_X*RENDER_TILES_Y))
+        }
+      }
+    }
     rl.EndShaderMode()
     rl.EndTextureMode()
 
@@ -157,20 +173,21 @@ bruneton :: proc() {
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_ray_samples"), &light_stepcount, .INT)
 
     z_loc := rl.GetShaderLocation(inscatter_shader, "z")
-    RENDER_TILES_X :: 4
-    RENDER_TILES_Y :: 4
     for fbo, i in fbuff_slices {
       index := i
       rl.BeginTextureMode(fbo)
       rl.ClearBackground(rl.BLANK)
       rl.BeginShaderMode(inscatter_shader)
       rl.SetShaderValue(inscatter_shader, z_loc, &index, .INT)
-      fbo_width, fbo_height := fbo.texture.width, fbo.texture.height
-      for i in 0..<RENDER_TILES_X {
-        for j in 0..<RENDER_TILES_Y {
-          w, h := fbo_width/RENDER_TILES_X, fbo_height/RENDER_TILES_Y
-          rl.DrawRectangle(i32(i)*w, i32(j)*h, w, h, rl.WHITE)
-          rlgl.DrawRenderBatchActive()
+      {
+        fbo_width, fbo_height := fbo.texture.width, fbo.texture.height
+        for i in 0..<RENDER_TILES_X {
+          for j in 0..<RENDER_TILES_Y {
+            w, h := fbo_width/RENDER_TILES_X, fbo_height/RENDER_TILES_Y
+            rl.DrawRectangle(i32(i)*w, i32(j)*h, w, h, rl.WHITE)
+            rlgl.DrawRenderBatchActive()
+            fmt.printfln("[Scatter] Tile %dx%d layer %d completed (%0.2f%%)", i+1, j+1, index+1, 100*f32((index)*RENDER_TILES_X*RENDER_TILES_Y+(i)*RENDER_TILES_X+(j))/f32(RENDER_TILES_X*RENDER_TILES_Y*len(fbuff_slices)))
+          }
         }
       }
       rl.EndShaderMode()
