@@ -13,15 +13,16 @@ uniform int sun_zenith_cos_res;
 uniform int z;
 uniform bool is_debug;
 uniform float debug_exposure;
+uniform float mie_density;
 
 const vec3 planet_position = vec3(0);
 const float planet_radius = 10;
 const float earth_radius = 6000; // in km
 const float atmosphere_karman_altitude = earth_radius * (55.0/1000.0);//100; // in km
-const float mie_karman_altitude = 5; // in km
+uniform float mie_karman_altitude;// = 5; // in km
 const float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/earth_radius; // 100km karman line
                                                              // 6000km earth radius
-const float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
+float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
 const float value_at_karman_line = 0.002;
 const float mu_s_min = -0.5; // Minimum sun angle baked
 
@@ -31,6 +32,7 @@ float view_step_size;// = 0.1;
 float light_step_size;// = 0.7;
 
 const vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+// const float mie_density = 0.02*100/atmosphere_thickness;
 
 float rand(vec2 co) {
     return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -71,6 +73,8 @@ float get_unit_range_from_texture_coord(float u, int n) {
 const float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
 
 void main() {
+  float mie_density_remapped = mie_density*100/atmosphere_thickness;
+  mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
   ivec2 p = ivec2(gl_FragCoord.xy); 
   int view_sun_cos = p.x % view_sun_cos_res;
   int sun_zenith_cos = p.x / view_sun_cos_res;
@@ -85,6 +89,7 @@ void main() {
   float distance_to_horizon = z_a * max_distance_to_horizon;
 
   float faltitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;;
+
 
   bool intersects_ground = (y_vz < 0.5);
   if (intersects_ground) {            // ray intersects ground
@@ -149,6 +154,8 @@ void main() {
   vec3 transmittance = vec3(1);
   vec3 inscatter = vec3(0);
 
+  vec3 inscatter_mie = vec3(0);
+
   float rdens = 0;
   float distance_travelled = 0;
 
@@ -156,27 +163,31 @@ void main() {
     pos = startpos + (float(i) + 0.5 + jitter) * view_dir * view_step_size;
     distance_travelled += view_step_size;
     rdens = sample_rayleigh_density(pos);
+    float mdens = sample_mie_density(pos);
 
-    transmittance *= exp(-rdens * light_densities * view_step_size);
+    // transmittance.rgb *= exp(-rdens * light_densities * view_step_size);
+    transmittance.rgb *= exp(-(mdens * mie_density_remapped + rdens * light_densities) * view_step_size);
 
-    vec3 light_transmittance = vec3(1);
+    vec4 light_transmittance = vec4(1);
     vec2 sun_ray = ray_sphere(pos, sun_dir, planet_radius, planet_position);
     vec2 sun_atmo_ray = ray_sphere(pos, sun_dir, planet_radius+atmosphere_thickness, planet_position);
-    sun_atmo_ray = vec2(max(sun_atmo_ray.x, 0), min(sun_atmo_ray.y, (sun_ray.x > 0) ? sun_ray.x : 1e10));
+    sun_atmo_ray = vec2(max(sun_atmo_ray.x, 0), min(sun_atmo_ray.y, (sun_ray.x > 0) ? sun_ray.x : 1e30));
     light_step_size = abs(sun_atmo_ray.y - sun_atmo_ray.x)/light_ray_samples;
 
     if (sun_ray.x > 0 || light_step_size < 0) {
-      light_transmittance = vec3(0);
+      light_transmittance = vec4(0);
     } else {
       vec3 light_pos = pos;
       for (int j = 0; j < light_ray_samples; j++) {
         light_pos = pos + (float(j) + 0.5) * sun_dir * light_step_size; 
         float lrdens = sample_rayleigh_density(light_pos);
-        light_transmittance *= exp(-lrdens * light_densities * light_step_size);
+        float lmdens = sample_mie_density(light_pos);
+        // light_transmittance.rgb *= exp(-lrdens * light_densities * light_step_size);
+        light_transmittance.rgb *= exp(-(lmdens * mie_density_remapped + lrdens * light_densities) * light_step_size);
       }
     }
-    inscatter += light_transmittance * transmittance * rdens * view_step_size * light_densities; // phase not included, lut sampler has to apply
-
+    inscatter.rgb += light_transmittance.rgb * transmittance.rgb * rdens * view_step_size * light_densities; // phase not included, lut sampler has to apply
+    inscatter_mie.rgb += light_transmittance.rgb * transmittance.rgb * mdens * view_step_size * mie_density_remapped; // phase not included, lut sampler has to apply
   }
 
   if (is_debug) {
@@ -186,10 +197,11 @@ void main() {
     );
     // out_frag_color = vec4(vec3(1.0) - exp(-vec3(sin(view_zenith_cos) * cos(altitude)) * debug_exposure), 1.0);
     out_frag_color = vec4(light_step_size * 100.0, atmo_ray.y, 0, 1);
+    out_frag_color = vec4(inscatter_mie.rgb, 1);
   } else {
     out_frag_color = vec4(
         inscatter.rgb,
-        1//(transmittance.r+transmittance.g+transmittance.b)/3
+        inscatter_mie.r//inscatter.a//(transmittance.r+transmittance.g+transmittance.b)/3
     );
   }
 }

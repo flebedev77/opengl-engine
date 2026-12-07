@@ -2,6 +2,8 @@ package atmo_bake
 import "core:fmt"
 import "core:os"
 import "core:time"
+import "core:strconv"
+import "core:strings"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
@@ -59,8 +61,8 @@ transmittance_lut_fb: rl.RenderTexture2D
 
 display_slice_sliderdata: SliderData = {value = 0, min_value = 0, max_value = f32(table_z_res-1)}
 debug_exposure_sliderdata: SliderData = {value = 1, min_value = 0, max_value = f32(10)}
-view_ray_stepsize_sliderdata: SliderData = {value = 0.1, min_value = 0, max_value = 0.5}
-light_ray_stepsize_sliderdata: SliderData = {value = 0.7, min_value = 0, max_value = 0.5}
+mie_karman_altitude: SliderData = {value = 5, min_value = 0, max_value = 200}
+mie_density_sliderdata: SliderData = {value = 0.1, min_value = 0, max_value = 1}
 view_ray_stepcount_sliderdata: SliderData = {value = 64, min_value = 5, max_value = 512*2*2}
 light_ray_stepcount_sliderdata: SliderData = {value = 10, min_value = 2, max_value = 512*2}
 
@@ -99,6 +101,10 @@ bruneton_init :: proc() {
   )
   assert(rl.IsShaderValid(inscatter_shader), "Inscatter shader is not valid")
   assert(rl.IsShaderValid(transmittance_shader), "Transmittance shader is not valid")
+
+  fmt.printfln("TABLE %d %d %d", table_x_res, table_y_res, table_z_res)
+
+  rlgl.SetBlendFactorsSeparate(0x0001, 0x0000, 0x0001, 0x0000, 0x8006, 0x8006)
 }
 
 bruneton_clean :: proc() {
@@ -113,7 +119,7 @@ bruneton_clean :: proc() {
 
 bruneton :: proc() {
   window_size := Vec2{f32(rl.GetRenderWidth()), f32(rl.GetRenderHeight())}
-  is_debug := rl.IsKeyPressed(.D)
+  is_debug := rl.IsKeyDown(.D)
 
 
   smallest_dim := min(rt_width, rt_height)
@@ -125,9 +131,9 @@ bruneton :: proc() {
    -smallest_dim_window
   }
 
-  if is_debug {
-    fmt.printfln("TABLE %d %d %d", table_x_res, table_y_res, table_z_res)
-  }
+  // if is_debug {
+  //   fmt.printfln("TABLE %d %d %d", table_x_res, table_y_res, table_z_res)
+  // }
   if button({window_size.x - 200, window_size.y - 100, 180, 40}, "Bake", 15) {
     lut_res := Vec3{f32(table_x_res), f32(table_y_res), f32(table_z_res)}
     trans_lut_res := Vec2{f32(bake_params.trans_view_zenith_cos), f32(bake_params.trans_altitude)}
@@ -139,10 +145,13 @@ bruneton :: proc() {
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "view_ray_samples"), &view_stepcount, .INT)
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "light_ray_samples"), &light_stepcount, .INT)
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "lut_resolution"), &trans_lut_res, .VEC2)
+    rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "mie_density"), &mie_density_sliderdata.value, .FLOAT)
+    rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "mie_karman_altitude"), &mie_karman_altitude.value, .FLOAT)
 
     rl.BeginTextureMode(transmittance_lut_fb)
     rl.BeginShaderMode(transmittance_shader)
     rl.ClearBackground(rl.BLANK)
+    rl.BeginBlendMode(.ADD_COLORS)
     // rl.DrawRectangle(0, 0, transmittance_lut_fb.texture.width, transmittance_lut_fb.texture.height, rl.WHITE)
     // rlgl.DrawRenderBatchActive()
     {
@@ -156,6 +165,7 @@ bruneton :: proc() {
         }
       }
     }
+    rl.EndBlendMode()
     rl.EndShaderMode()
     rl.EndTextureMode()
 
@@ -166,6 +176,8 @@ bruneton :: proc() {
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "is_debug"), &debug_int, .INT)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "debug_exposure"), &debug_exposure_sliderdata.value, .FLOAT)
 
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "mie_density"), &mie_density_sliderdata.value, .FLOAT)
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "mie_karman_altitude"), &mie_karman_altitude.value, .FLOAT)
     // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_step_size"), &view_ray_stepsize_sliderdata.value, .FLOAT)
     // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_step_size"), &light_ray_stepsize_sliderdata.value, .FLOAT)
 
@@ -179,6 +191,7 @@ bruneton :: proc() {
       rl.ClearBackground(rl.BLANK)
       rl.BeginShaderMode(inscatter_shader)
       rl.SetShaderValue(inscatter_shader, z_loc, &index, .INT)
+      rl.BeginBlendMode(.ADD_COLORS)
       {
         fbo_width, fbo_height := fbo.texture.width, fbo.texture.height
         for i in 0..<RENDER_TILES_X {
@@ -190,6 +203,7 @@ bruneton :: proc() {
           }
         }
       }
+      rl.EndBlendMode()
       rl.EndShaderMode()
       rl.EndTextureMode()
     }
@@ -229,7 +243,10 @@ bruneton :: proc() {
           os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
         }
     }
-
+    // scrap: [16]byte
+    // mie_dens_str := strconv.write_float(scrap[:], f64(mie_density_sliderdata.value), 'f', 2, 64)
+    werr := os.write_entire_file_from_string("exported_mie_density.txt", fmt.tprintf("%f", mie_density_sliderdata.value))
+    if werr != nil do fmt.eprintfln("Warning! Unable to save mie density parameter")
     {
       fmt.printfln("Exporting transmittance 2D LUT to " + TRANSMITTANCE_EXPORT_PATH)
 
@@ -262,7 +279,7 @@ bruneton :: proc() {
   }
 
 
-  rl.BeginBlendMode(rl.BlendMode.ALPHA)
+  rl.BeginBlendMode((is_debug) ? rl.BlendMode.CUSTOM_SEPARATE : rl.BlendMode.ALPHA)
   rt := &fbuff_slices[clamp(i32(display_slice_sliderdata.value), 0, i32(len(fbuff_slices)-1))]
   if BakeLutDisplayIndex(bake_lut_display_dropdown.selected_index) == BakeLutDisplayIndex.Transmittance {
     rt = &transmittance_lut_fb
@@ -299,13 +316,13 @@ bruneton :: proc() {
     20, i32(window_size.y - 280), 12, rl.BLACK)
   slider({20, window_size.y - 250, 200, 10}, &debug_exposure_sliderdata)
   
-  // rl.DrawText(rl.TextFormat("View ray step-size %0.3f", f32(view_ray_stepsize_sliderdata.value) ),
-  //   20, i32(window_size.y - 380), 12, rl.BLACK)
-  // slider({20, window_size.y - 350, 330, 10}, &view_ray_stepsize_sliderdata)
-  //
-  // rl.DrawText(rl.TextFormat("Light ray step-size %0.3f", f32(light_ray_stepsize_sliderdata.value)),
-  //   20, i32(window_size.y - 480), 12, rl.BLACK)
-  // slider({20, window_size.y - 450, 330, 10}, &light_ray_stepsize_sliderdata)
+  rl.DrawText(rl.TextFormat("Mie karman altitude %0.3f", f32(mie_karman_altitude.value) ),
+    20, i32(window_size.y - 380), 12, rl.BLACK)
+  slider({20, window_size.y - 350, 330, 10}, &mie_karman_altitude)
+
+  rl.DrawText(rl.TextFormat("Mie density %0.3f", f32(mie_density_sliderdata.value)),
+    20, i32(window_size.y - 480), 12, rl.BLACK)
+  slider({20, window_size.y - 450, 330, 10}, &mie_density_sliderdata)
 
   rl.DrawText(rl.TextFormat("View ray step-count %d", i32(view_ray_stepcount_sliderdata.value) ),
     20, i32(window_size.y - 580), 12, rl.BLACK)

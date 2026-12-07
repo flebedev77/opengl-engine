@@ -341,7 +341,7 @@ float sample_atmo_density(vec3 p, bool far) {
 }
 
 float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
-vec3 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
+vec4 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
   vec3 local_zenith = normalize(p-atmosphere_position);
 
   float r = length(p-atmosphere_position);
@@ -361,7 +361,7 @@ vec3 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
   uv *= s - 1.0;
   uv += 0.5;
   uv /= s;
-  return texture(atmo_transmittance_lut_texture, uv).rgb;
+  return texture(atmo_transmittance_lut_texture, uv);
 }
 
 float first_hit_distance = 1.0 / 0.0;//1e19; // Apparently infinity?
@@ -498,21 +498,37 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
 
     mu = dot(ray_dir, local_zenith);
 
-    vec3 transmittance_diff = vec3(0);
+    vec4 transmittance_diff = vec4(0);
     if (intersects_ground){//mu <= 0.0) {
-      vec3 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_atmo_pos);
-      vec3 transmittance_p = sample_transmittance_lut(-transmittance_dir, p);
-      transmittance_diff = transmittance_p / max(transmittance_cam, vec3(1e-6));
+      vec4 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_atmo_pos);
+      vec4 transmittance_p = sample_transmittance_lut(-transmittance_dir, p);
+      transmittance_diff = transmittance_p / max(transmittance_cam, vec4(1e-6));
     } else {
-      vec3 transmittance_cam = sample_transmittance_lut(transmittance_dir, camera_atmo_pos);
-      vec3 transmittance_p = sample_transmittance_lut(transmittance_dir, p);
-      transmittance_diff = transmittance_cam / max(transmittance_p, vec3(1e-6));
+      vec4 transmittance_cam = sample_transmittance_lut(transmittance_dir, camera_atmo_pos);
+      vec4 transmittance_p = sample_transmittance_lut(transmittance_dir, p);
+      transmittance_diff = transmittance_cam / max(transmittance_p, vec4(1e-6));
     }
-    transmittance_diff = min(transmittance_diff, vec3(1.0));
-    camera_sample.rgb -= transmittance_diff * bruneton_inscatter_from_to_edge(p, ray_dir, light_dir, intersects_ground).rgb;
-  vec4 col = vec4(transmittance, 1) * camera_sample;
+    transmittance_diff = min(transmittance_diff, vec4(1.0));
+    vec4 samp = bruneton_inscatter_from_to_edge(p, ray_dir, light_dir, intersects_ground);
+    camera_sample.rgb -= transmittance_diff.rgb * samp.rgb;
+    camera_sample.a -= transmittance_diff.r * samp.a;
+  vec4 col = vec4(transmittance, 0) * camera_sample;
   col.rgb *= phase;
-  return col;
+  vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+  vec3 beta_M = vec3(#import("./assets/exported_mie_density.txt")*100/atmosphere_thickness);//0.636*100/atmosphere_thickness);//1000.5);
+
+  vec3 mie = vec3(0.0);
+  if (camera_sample.r > 0.01) {
+    mie = camera_sample.rgb * (camera_sample.a / camera_sample.r)
+      * (light_densities.r / beta_M.r) * (beta_M / light_densities);
+  }
+  // col.rgb += mie * HG(0.85, cos_theta);
+  col.rgb = vec3(start_transmittance) * (
+      camera_sample.rgb * phase +
+      mie * HG(0.80, cos_theta) * 2
+      );
+  // return vec4(vec3(camera_sample.a), 1);
+  return vec4(col.rgb, 1);
 
 
   float stes = 2065;

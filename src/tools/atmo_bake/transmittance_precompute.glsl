@@ -12,15 +12,16 @@ uniform vec2 lut_resolution;
 uniform int z;
 uniform bool is_debug;
 uniform float debug_exposure;
+uniform float mie_density;
 
 const vec3 planet_position = vec3(0);
 const float planet_radius = 10;
 const float earth_radius = 6000; // in km
 const float atmosphere_karman_altitude = earth_radius * (55.0/1000.0);//100; // in km
-const float mie_karman_altitude = 5; // in km
+uniform float mie_karman_altitude;// = 5; // in km
 const float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/earth_radius; // 100km karman line
                                                              // 6000km earth radius
-const float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
+float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
 const float value_at_karman_line = 0.002;
 
 uniform int view_ray_samples;// = 64;
@@ -29,6 +30,7 @@ float view_step_size;// = 0.1;
 float light_step_size;// = 0.7;
 
 const vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+// const float mie_density = 0.02*100/atmosphere_thickness;
 
 float rand(vec2 co) {
     return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -65,17 +67,19 @@ float sample_mie_density(vec3 p) {
 const float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
 
 void main() {
+  float mie_density_remapped = mie_density*100/atmosphere_thickness;
+  mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
   ivec2 p = ivec2(gl_FragCoord.xy); 
-  // view_zenith_cos += 0.5;
-  float distance_to_horizon = float(p.y) / (lut_resolution.y-1);
+  float distance_to_horizon = (float(p.y)) / (lut_resolution.y-1);
   distance_to_horizon *= max_distance_to_horizon;
   float altitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;
 
   float atmo_distance_max = distance_to_horizon + max_distance_to_horizon;
   float atmo_distance_min = atmosphere_thickness-altitude;
-  float x_norm = float(p.x) / (lut_resolution.x-1);
+  float x_norm = (float(p.x)) / (lut_resolution.x-1);
   float dist = atmo_distance_min + x_norm * (atmo_distance_max - atmo_distance_min);
   float view_zenith_cos = (max_distance_to_horizon*max_distance_to_horizon-distance_to_horizon*distance_to_horizon-dist*dist)/max(2*(altitude+planet_radius)*dist, 1e-6);
+  view_zenith_cos = clamp(view_zenith_cos, -1, 1);
 
   out_frag_color = vec4(view_zenith_cos, altitude, 0, 1);
 
@@ -85,7 +89,7 @@ void main() {
       0
   );
   vec3 pos = startpos;
-  vec3 view_dir = vec3(sqrt(1-view_zenith_cos*view_zenith_cos), view_zenith_cos, 0);
+  vec3 view_dir = vec3(sqrt(max(1-view_zenith_cos*view_zenith_cos, 0)), view_zenith_cos, 0);
 
   vec2 planet_ray = ray_sphere(startpos, view_dir, planet_radius, planet_position);
   float pt_in = 1e100;
@@ -102,7 +106,6 @@ void main() {
   float jitter = rand(vec2(x_norm, distance_to_horizon)) * view_step_size;
 
   vec3 transmittance = vec3(1);
-  vec3 inscatter = vec3(0);
 
   float rdens = 0;
   float distance_travelled = 0;
@@ -112,8 +115,11 @@ void main() {
     distance_travelled += view_step_size;
     // if (distance_travelled >= pt_in) break;
     rdens = sample_rayleigh_density(pos);
+    float mdens = sample_mie_density(pos);
 
-    transmittance *= exp(-rdens * light_densities * view_step_size);
+    // transmittance.rgb *= exp(-rdens * light_densities * view_step_size);
+    // transmittance.a *= exp(-mdens * mie_density * view_step_size);
+    transmittance *= exp(-(rdens * light_densities + mdens * mie_density_remapped) * view_step_size);
   }
 
   if (is_debug) {
@@ -122,7 +128,7 @@ void main() {
         1//(transmittance.r+transmittance.g+transmittance.b)/3
     );
     // out_frag_color = vec4(vec3(1.0) - exp(-vec3(sin(view_zenith_cos) * cos(altitude)) * debug_exposure), 1.0);
-    out_frag_color = vec4(light_step_size * 100.0, atmo_ray.y, 0, 1);
+    // out_frag_color = vec4(light_step_size * 100.0, atmo_ray.y, 0, 1);
   } else {
     out_frag_color = vec4(
         transmittance.rgb,

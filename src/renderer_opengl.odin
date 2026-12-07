@@ -11,6 +11,7 @@ import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:strings"
+import "core:strconv"
 import stbi "vendor:stb/image"
 import gl "vendor:OpenGL"
 
@@ -900,6 +901,62 @@ shader_compilemodule :: proc(source: cstring, type: u32, filename := "unknown") 
   return shader
 }
 
+shader_resolve_imports :: proc(source: cstring) -> cstring {
+  src := string(source)
+  sb := strings.builder_make(context.temp_allocator)
+
+  query := "#import("
+  line, col := 1, 0
+  chunk_begin := 0
+
+  i := 0
+  for i + len(query) <= len(src) {
+    if src[i] == '\n' {
+      line += 1
+      col = 0
+    } else {
+      col += 1
+    }
+
+    if src[i:i+len(query)] != query {
+      i += 1
+      continue
+    }
+
+    path_base := src[i+len(query):]
+    assert(len(path_base) > 0 && (path_base[0] == '\'' || path_base[0] == '"'),
+      fmt.tprintf("Path for shader import does not contain a string path (%d:%d)", line, col))
+
+    quote := path_base[0]
+    end := strings.index_byte(path_base[1:], quote)
+    assert(end >= 0, fmt.tprintf("Unterminated import path (%d:%d)", line, col))
+    path := path_base[1:1+end]
+
+    // find the closing ')' after the closing quote
+    after_quote := i + len(query) + 1 + end + 1
+    close_rel := strings.index_byte(src[after_quote:], ')')
+    assert(close_rel >= 0, fmt.tprintf("Missing ')' on import (%d:%d)", line, col))
+    chunk_end := after_quote + close_rel + 1
+
+    fmt.printfln("[Preprocessing] loading %s", path)
+    file_contents, read_err := os.read_entire_file_from_path(path, context.temp_allocator)
+    assert(read_err == nil, fmt.tprintf("Shader import on (%d:%d) could not load file %s", line, col, path))
+
+    strings.write_string(&sb, src[chunk_begin:i])
+    strings.write_bytes(&sb, file_contents)
+    strings.write_byte(&sb, '\n')
+
+    chunk_begin = chunk_end
+    i = chunk_end
+  }
+
+  strings.write_string(&sb, src[chunk_begin:])
+
+  out, err := strings.to_cstring(&sb)
+  assert(err == nil, "Could not resolve shader imports from copy error...")
+  return out
+}
+
 shader_compileprogram :: proc(
   fragmentSource: cstring,
   vertexSource: cstring,
@@ -908,8 +965,8 @@ shader_compileprogram :: proc(
   vertex_filename := "unknown"
 ) -> Shader {
   shader_program := gl.CreateProgram()
-  fragment_shader := shader_compilemodule(fragmentSource, gl.FRAGMENT_SHADER, fragment_filename)
-  vertex_shader := shader_compilemodule(vertexSource, gl.VERTEX_SHADER, vertex_filename)
+  fragment_shader := shader_compilemodule(shader_resolve_imports(fragmentSource), gl.FRAGMENT_SHADER, fragment_filename)
+  vertex_shader := shader_compilemodule(shader_resolve_imports(vertexSource), gl.VERTEX_SHADER, vertex_filename)
 
   gl.AttachShader(shader_program, fragment_shader)
   gl.AttachShader(shader_program, vertex_shader)
