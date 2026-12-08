@@ -11,6 +11,7 @@ uniform sampler2D macroshadowmap_texture;
 uniform sampler2D esm_shadowmap_texture;
 uniform sampler2D blue_noise_texture;
 uniform sampler2D atmo_transmittance_lut_texture;
+uniform sampler2D atmo_irradiance_lut_texture;
 
 uniform sampler2D volumetric_history_texture;
 
@@ -204,6 +205,12 @@ vec2 dirToEquirect(vec3 v)
     float lat = asin(clamp(v.y, -1.0, 1.0));    // [-PI/2, PI/2]
     return vec2(lon / (2.0 * PI) + 0.5,
                 lat / PI + 0.5);
+}
+
+vec3 get_ambient_color_from_sky(vec3 light_dir, vec3 p) {
+  float mu_s = (dot(light_dir, normalize(p-atmosphere_position))+1)*0.5;
+  float r = (length(p-atmosphere_position) - planet_radius) / atmosphere_thickness;
+  return texture(atmo_irradiance_lut_texture, vec2(clamp(mu_s, 0, 1), clamp(r, 0, 1))).rgb;
 }
 
 vec2 sample_cloud_density(vec3 p) {
@@ -750,7 +757,9 @@ vec4 calculate_clouds(
             vec3 light_current_pos = current_pos + light_step_vector;
 
             float light_distance_travelled = 0.0;
-            float light_transmittance = 1.0;
+            // vec3 light_transmittance = vec3(1.0);
+            vec3 light_transmittance = bruneton_inscatter_from_to_edge(light_current_pos, light_dir, light_dir, false).rgb;
+            light_transmittance *= 5;
 
             vec3 light_start_macroshadowmap_pos = project_position(light_current_pos, macroshadowmap_matrix);
             float current_depth = light_start_macroshadowmap_pos.z;
@@ -761,12 +770,13 @@ vec4 calculate_clouds(
               float closest_depth = texture(macroshadowmap_texture, light_macroshadowmap_uv).r;
               if (closest_depth < current_depth - 0.00000001) {
 
-                light_transmittance = 0;
+            // ;//calculate_ambient_color(current_pos, extinction_coefficient);
+                light_transmittance = get_ambient_color_from_sky(light_dir, current_pos);//vec3(0);
               }
             }
 
 
-            if (light_transmittance > 0) {
+            if (length(light_transmittance) > 0) {
               for (int j = 0; j < STEPS_CLOUDS_LIGHTING; j++) {
                 // if (light_transmittance < 0.01) break;
 
@@ -786,11 +796,12 @@ vec4 calculate_clouds(
 
             float transmittance = exp(-extinction_coefficient * current_step_length);
             float powder = 1.0 - exp(-extinction_coefficient * POWDER_FACTOR);
-            float occ = exp(-sample_cloud_density(current_pos + vec3(0, AMBIENT_OCCLUSION_DISTANCE, 0)).r * AMBIENT_OCCLUSION_STRENGTH);
+            // float occ = exp(-sample_cloud_density(current_pos + vec3(0, AMBIENT_OCCLUSION_DISTANCE, 0)).r * AMBIENT_OCCLUSION_STRENGTH);
 
             vec3 sun_light = vec3(SUN_INTENSITY);
             sun_light *= vec3(1, 1, 1.1);
             vec3 sun_color = mix(1, powder, POWDER_STRENGTH) * light_transmittance * sun_light;
+            // vec3 ambient_color = get_ambient_color_from_sky(light_dir, current_pos);//calculate_ambient_color(current_pos, extinction_coefficient);
             vec3 ambient_color = calculate_ambient_color(current_pos, extinction_coefficient);
             float ambient_phase = 1 / (4 * PI);
             float sun_phase = calculate_phase(0.86, cos_theta, extinction_coefficient);
@@ -914,7 +925,7 @@ vec4 calculate_volumetrics() {
     float extinction = 1.0;
     vec3 scattering = vec3(0);
 
-    if (false) { //Clouds
+    if (true) { //Clouds
     vec2 A = ray_sphere(camera_world_pos, ray_dir, cloud_dome_radius + cloud_layer_thickness, cloud_dome_position);
     vec2 B = ray_sphere(camera_world_pos, ray_dir, cloud_dome_radius, cloud_dome_position);
 

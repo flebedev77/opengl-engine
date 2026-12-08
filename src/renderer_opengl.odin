@@ -246,7 +246,7 @@ renderer_init :: proc(renderer: ^Renderer, scene: ^Scene) {
   framebuffer_init(&renderer.shadowmap_framebuffer, shadowmap_resolution, {.DEPTH}, "shadowmap", .SHADOWMAP)
   framebuffer_init(&renderer.macroshadowmap_framebuffer, shadowmap_resolution, {.DEPTH}, "shadowmap", .SHADOWMAP)
 
-  effects_resolution_factor: f32 = 1.0/1
+  effects_resolution_factor: f32 = 1.0/4
   effects_resolution := Vec2{WINDOW_WIDTH, WINDOW_HEIGHT} * effects_resolution_factor
   effects_resolution_int := IVec2{i32(effects_resolution.x), i32(effects_resolution.y)}
   fmt.printfln("Effects resolution %d (1/%d)", effects_resolution_int, i32(1 / effects_resolution_factor))
@@ -439,6 +439,8 @@ renderer_render :: proc(renderer: ^Renderer) {
   gl.BindTexture(gl.TEXTURE_2D, renderer.scene.resources.atmo_transmittance_lut_texture)
   gl.ActiveTexture(gl.TEXTURE11)
   gl.BindTexture(gl.TEXTURE_3D, renderer.scene.resources.atmo_inscatter_lut_texture)
+  gl.ActiveTexture(gl.TEXTURE12)
+  gl.BindTexture(gl.TEXTURE_3D, renderer.scene.resources.atmo_irradiance_lut_texture)
 
   renderer_bind_and_clear_framebuffer(renderer, renderer.volumetric_framebuffer)
   render_mesh(renderer, &renderer.post_process_quad, &renderer.volumetric_framebuffer.material)
@@ -774,6 +776,7 @@ mesh_draw :: proc(mesh: Mesh, material_override: ^Material = {}, rendermode := M
       gl.Uniform1i(shader.parameters.blue_noise_texture_location, 8)
       gl.Uniform1i(shader.parameters.atmo_transmittance_lut_texture_location, 10)
       gl.Uniform1i(shader.parameters.atmo_scatter_lut_texture_location, 11)
+      gl.Uniform1i(shader.parameters.atmo_irradiance_lut_texture_location, 12)
     }
     gl.Uniform1i(shader.parameters.blur_amount_location, i32(shader.parameters.blur_amount))
     gl.Uniform1i(shader.parameters.volumetrics_taa_frames_location, shader.parameters.volumetrics_taa_frames)
