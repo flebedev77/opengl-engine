@@ -18,20 +18,23 @@ uniform float mie_density;
 const vec3 planet_position = vec3(0);
 const float planet_radius = 10;
 const float earth_radius = 6000; // in km
-const float atmosphere_karman_altitude = earth_radius * (55.0/1000.0);//100; // in km
+// const float atmosphere_karman_altitude = earth_radius * (55.0/1000.0);//100; // in km
 uniform float mie_karman_altitude;// = 5; // in km
-const float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/earth_radius; // 100km karman line
-                                                             // 6000km earth radius
+
+uniform float atmosphere_earth_radius_ratio;
+float atmosphere_karman_altitude = earth_radius * atmosphere_earth_radius_ratio;//(55.0/1000.0);//100; // in km
+float atmosphere_thickness = planet_radius * atmosphere_earth_radius_ratio; // 100km karman line
+
 float mie_layer_thickness = planet_radius * mie_karman_altitude/earth_radius; // 5km aerosol karman line
 const float value_at_karman_line = 0.002;
-const float mu_s_min = -0.5; // Minimum sun angle baked
+uniform float mu_s_min;// = -0.5; // Minimum sun angle baked
 
 uniform int view_ray_samples;// = 64;
 uniform int light_ray_samples;// = 10;
 float view_step_size;// = 0.1;
 float light_step_size;// = 0.7;
 
-const vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
 // const float mie_density = 0.02*100/atmosphere_thickness;
 
 float rand(vec2 co) {
@@ -70,7 +73,7 @@ float get_unit_range_from_texture_coord(float u, int n) {
   return (u - 0.5 / n) / (1.0 - 1.0 / n);
 }
 
-const float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
+float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
 
 void main() {
   float mie_density_remapped = mie_density*100/atmosphere_thickness;
