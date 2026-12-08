@@ -364,13 +364,25 @@ bruneton :: proc() {
     // mie_dens_str := strconv.write_float(scrap[:], f64(mie_density_sliderdata.value), 'f', 2, 64)
     werr := os.write_entire_file_from_string(
             "bruneton_variables.txt",
-            fmt.tprintf("mie_density\\%0.10f\nmu_s_min\\%0.10f\natmo_earthr_ratio\\%0.10f\nlight_densities\\vec3(%0.10f, %0.10f, %0.10f)", 
+            fmt.tprintf(
+              "mie_density\\%0.10f\n" +
+              "mu_s_min\\%0.10f\n" + 
+              "atmo_earthr_ratio\\%0.10f\n" + 
+              "light_densities\\vec3(%0.10f, %0.10f, %0.10f)\n" +
+              "inscatter_nu_res\\%d\n" +
+              "inscatter_mu_s_res\\%d\n" +
+              "inscatter_mu_res\\%d\n" +
+              "inscatter_r_res\\%d\n", 
               mie_density_sliderdata.value,
               mu_s_min_sliderdata.value,
               atmosphere_earth_radius_ratio_sliderdata.value,
               light_densityr_sliderdata.value,
               light_densityg_sliderdata.value,
-              light_densityb_sliderdata.value
+              light_densityb_sliderdata.value,
+              bake_params.view_sun_cos,
+              bake_params.sun_zenith_cos,
+              bake_params.view_zenith_cos,
+              bake_params.altitude
             )
     )
     if werr != nil do fmt.eprintfln("Warning! Unable to save mie density parameter")

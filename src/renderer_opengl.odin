@@ -932,19 +932,46 @@ shader_resolve_imports :: proc(source: cstring) -> cstring {
     assert(end >= 0, fmt.tprintf("Unterminated import path (%d:%d)", line, col))
     path := path_base[1:1+end]
 
+    assert(strings.contains_rune(path, ':'), fmt.tprintf("Path for shader import does not have a subsection %s", path))
+
     // find the closing ')' after the closing quote
     after_quote := i + len(query) + 1 + end + 1
     close_rel := strings.index_byte(src[after_quote:], ')')
     assert(close_rel >= 0, fmt.tprintf("Missing ')' on import (%d:%d)", line, col))
     chunk_end := after_quote + close_rel + 1
 
-    fmt.printfln("[Preprocessing] loading %s", path)
-    file_contents, read_err := os.read_entire_file_from_path(path, context.temp_allocator)
+    colon_index := strings.index_rune(path, ':')
+    subsection := path[colon_index+1:]
+    path_subsection := path[0:colon_index]
+    assert(len(subsection) > 0, fmt.tprintf("Non existent subsection %s", path))
+
+    fmt.printfln("[Preprocessing] loading %s", path_subsection)
+    file_contents, read_err := os.read_entire_file_from_path(path_subsection, context.temp_allocator)
     assert(read_err == nil, fmt.tprintf("Shader import on (%d:%d) could not load file %s", line, col, path))
 
+    section_begin, section_end := -1, -1
+    for j in 0..<len(file_contents) {
+      if string(file_contents[j:j+len(subsection)]) != subsection || 
+          file_contents[j+len(subsection)] != '\\' {
+        continue
+      }
+      section_begin = j+len(subsection)+1
+      str := string(file_contents[section_begin:])
+
+      for k in section_begin..<len(file_contents) {
+        if file_contents[k] == '\n' {
+          section_end = k
+          break
+        }
+      }
+      assert(section_end > section_begin, "Could not find section end for shader import")
+      break
+    }
+    assert(section_begin != -1 && section_end != -1, fmt.tprintf("Could not find section %s in %s", subsection, path))
+
     strings.write_string(&sb, src[chunk_begin:i])
-    strings.write_bytes(&sb, file_contents)
-    strings.write_byte(&sb, '\n')
+    strings.write_bytes(&sb, file_contents[section_begin:section_end])
+    // strings.write_byte(&sb, '\n')
 
     chunk_begin = chunk_end
     i = chunk_end

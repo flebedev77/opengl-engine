@@ -46,12 +46,17 @@ float actual_cloud_height_base = cloud_dome_radius;
 float actual_cloud_height_apex = cloud_dome_radius + cloud_layer_thickness;
 vec3 atmosphere_position = vec3(cloud_dome_position.x, -1000000-2000, cloud_dome_position.z);
 // float atmosphere_thickness = 170000;
-float atmosphere_thickness = 55000;//300000;//70000;
-float planet_radius = 1000000;
+// float atmosphere_thickness = 55000;//300000;//70000;
+const float planet_radius = 1000000;
+const float atmosphere_thickness = planet_radius*#import("./assets/bruneton_variables.txt:atmo_earthr_ratio");
 // const float cloud_minimum_height = -3500;
 
 const float esm_k = 120;
-const float mu_s_min = -0.5; // Minimum sun angle baked
+const float mu_s_min = #import("./assets/bruneton_variables.txt:mu_s_min");//-0.5; // Minimum sun angle baked
+
+
+const vec3 light_densities = #import("./assets/bruneton_variables.txt:light_densities")*100/atmosphere_thickness;
+const vec3 mie_density = vec3(#import("./assets/bruneton_variables.txt:mie_density")*100/atmosphere_thickness);//0.636*100/atmosphere_thickness);//1000.5);
 
 ivec3 base_cloud_noise_size = ivec3(128*6, 3, 128*6);
 // ivec3 base_cloud_noise_size = ivec3(8192, 1, 4096);
@@ -367,10 +372,10 @@ vec4 sample_transmittance_lut(vec3 ray_dir, vec3 p) {
 float first_hit_distance = 1.0 / 0.0;//1e19; // Apparently infinity?
 vec3 scatter_lut_size = textureSize(atmo_scatter_lut_texture, 0);
 
-#define NU_RES 8
-#define MU_S_RES 32
-#define MU_RES 128
-#define R_RES 32
+#define NU_RES #import("./assets/bruneton_variables.txt:inscatter_nu_res")
+#define MU_S_RES #import("./assets/bruneton_variables.txt:inscatter_mu_s_res") 
+#define MU_RES #import("./assets/bruneton_variables.txt:inscatter_mu_res")
+#define R_RES #import("./assets/bruneton_variables.txt:inscatter_r_res")
 
 vec4 sample_inscatter_lut(float nu_x, float mus_x, float u_mu, float u_r) {
   float Nv = NU_RES;
@@ -514,13 +519,11 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
     camera_sample.a -= transmittance_diff.r * samp.a;
   vec4 col = vec4(transmittance, 0) * camera_sample;
   col.rgb *= phase;
-  vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
-  vec3 beta_M = vec3(#import("./assets/exported_mie_density.txt")*100/atmosphere_thickness);//0.636*100/atmosphere_thickness);//1000.5);
 
   vec3 mie = vec3(0.0);
   if (camera_sample.r > 0.01) {
     mie = camera_sample.rgb * (camera_sample.a / camera_sample.r)
-      * (light_densities.r / beta_M.r) * (beta_M / light_densities);
+      * (light_densities.r / mie_density.r) * (mie_density / light_densities);
   }
   // col.rgb += mie * HG(0.85, cos_theta);
   col.rgb = vec3(start_transmittance) * (
