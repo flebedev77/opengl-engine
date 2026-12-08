@@ -1,0 +1,3 @@
+planet_radius\1000000
+atmosphere_position\vec3(0, -1000000-2000, 0)
+esm_k\120

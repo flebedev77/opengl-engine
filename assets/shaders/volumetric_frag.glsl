@@ -44,14 +44,16 @@ float cloud_height_apex = cloud_height_base+cloud_layer_thickness;
 vec3 cloud_dome_position = vec3(0, -(cloud_dome_radius-cloud_height_base), 0);
 float actual_cloud_height_base = cloud_dome_radius;
 float actual_cloud_height_apex = cloud_dome_radius + cloud_layer_thickness;
-vec3 atmosphere_position = vec3(cloud_dome_position.x, -1000000-2000, cloud_dome_position.z);
+// vec3 atmosphere_position = vec3(cloud_dome_position.x, -1000000-2000, cloud_dome_position.z);
 // float atmosphere_thickness = 170000;
 // float atmosphere_thickness = 55000;//300000;//70000;
-const float planet_radius = 1000000;
+const float planet_radius = #import("./assets/game_variables.txt:planet_radius");
+const vec3 atmosphere_position = #import("./assets/game_variables.txt:atmosphere_position");
+
 const float atmosphere_thickness = planet_radius*#import("./assets/bruneton_variables.txt:atmo_earthr_ratio");
 // const float cloud_minimum_height = -3500;
 
-const float esm_k = 120;
+const float esm_k = #import("./assets/game_variables.txt:esm_k");
 const float mu_s_min = #import("./assets/bruneton_variables.txt:mu_s_min");//-0.5; // Minimum sun angle baked
 
 

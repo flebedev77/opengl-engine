@@ -37,9 +37,9 @@ Resources :: struct {
   font_msdf_common: MsdfData,
   font_msdf,
   black_texture,
-  atmo_lightmarch_lut_texture,
   atmo_inscatter_lut_texture,
   atmo_transmittance_lut_texture,
+  atmo_irradiance_lut_texture,
   blue_noise_texture: GpuID
 }
 
@@ -48,16 +48,9 @@ resources_load :: proc(r: ^Resources) {
   r.blue_noise_texture = texture_load("assets/textures/blue_noise/128_128/HDR_L_0.png")
   r.font_msdf, r.font_msdf_common.resolution = texture_load_with_dimensions("assets/textures/msdf_fonts/noto_serif_512.png", false, false) 
   r.font_msdf_common.charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,;:'\"()[]{}-+@#$%^&*=_|<>/`~\\"
-  r.atmo_lightmarch_lut_texture = texture_load("assets/textures/atmo_lightmarch_lut.png")
   r.atmo_inscatter_lut_texture = texture_load3d_binary("assets/textures/inscatter.bin", typeid_of(f16), gl.RGBA16F, gl.RGBA)
   r.atmo_transmittance_lut_texture = texture_load_binary("assets/textures/transmittance.bin", typeid_of(f16), gl.RGBA16F, gl.RGBA)
-  gl.BindTexture(gl.TEXTURE_2D, r.atmo_lightmarch_lut_texture)
-  gl.TextureParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.TextureParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.TextureParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.TextureParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.BindTexture(gl.TEXTURE_2D, 0)
-
+  r.atmo_irradiance_lut_texture = texture_load_binary("assets/textures/irradiance.bin", typeid_of(f16), gl.RGBA16F, gl.RGBA)
 
   // MSDF generated from https://msdf.zap.works/
   font_json_data, ok := os.read_entire_file_from_path("assets/textures/msdf_fonts/noto_data.json", context.temp_allocator)

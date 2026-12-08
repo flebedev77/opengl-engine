@@ -69,6 +69,7 @@ ShaderParameters :: struct {
   blue_noise_texture_location,
   atmo_transmittance_lut_texture_location,
   atmo_scatter_lut_texture_location,
+  atmo_irradiance_lut_texture_location,
   frame_number_location,
   volumetrics_taa_frames_location,
   cloud_dome_radius_location,
@@ -101,7 +102,8 @@ ShaderParameters :: struct {
   cloud_dome_radius: f32,
   volumetrics_taa_frames,
   frame_number: i32,
-  blur_amount: int
+  blur_amount: int,
+  irradiance_lut_texture: GpuID
 }
 
 Shader :: struct {
@@ -621,6 +623,7 @@ render_mesh :: proc(renderer: ^Renderer, mesh: ^Mesh, material_override: ^Materi
   shader_parameters.volumetrics_taa_frames = renderer.volumetrics_taa_frames
   shader_parameters.resolution = {WINDOW_WIDTH, WINDOW_HEIGHT}
   shader_parameters.inv_macroshadowmap_matrix = renderer.inv_macroshadowmap_matrix
+  shader_parameters.irradiance_lut_texture = renderer.scene.resources.atmo_irradiance_lut_texture
 
   shader_parameters.cloud_dome_radius = renderer.cloud_settings.cloud_dome_radius
 
@@ -835,10 +838,15 @@ mesh_draw :: proc(mesh: Mesh, material_override: ^Material = {}, rendermode := M
       gl.BindTexture(gl.TEXTURE_2D, material.normal_textures[2])
     }
 
+    gl.ActiveTexture(gl.TEXTURE12)
+    gl.BindTexture(gl.TEXTURE_2D, shader.parameters.irradiance_lut_texture)
+
     nm := cast(matrix[3,3]f32)linalg.transpose(linalg.inverse(mesh.model_matrix))
     gl.UniformMatrix3fv(shader.parameters.normal_matrix_location, 1, gl.FALSE, &nm[0,0])
 
     if rendermode == .NORMAL {
+      gl.Uniform1i(shader.parameters.atmo_irradiance_lut_texture_location, 12)
+
       gl.Uniform1i(shader.parameters.albedo_texture_location, 0)
       gl.Uniform1i(shader.parameters.secondary_albedo_texture_location, 3)
       gl.Uniform1i(shader.parameters.third_albedo_texture_location, 4)
@@ -1055,6 +1063,7 @@ shader_init :: proc(shader: ^Shader) {
     // case .TWO_DIMENSIONAL:
       shader.parameters.atmo_scatter_lut_texture_location = gl.GetUniformLocation(shader.program, "atmo_scatter_lut_texture")
       shader.parameters.atmo_transmittance_lut_texture_location = gl.GetUniformLocation(shader.program, "atmo_transmittance_lut_texture")
+      shader.parameters.atmo_irradiance_lut_texture_location = gl.GetUniformLocation(shader.program, "atmo_irradiance_lut_texture")
       shader.parameters.resolution_location = gl.GetUniformLocation(shader.program, "resolution")
       shader.parameters.blue_noise_texture_location = gl.GetUniformLocation(shader.program, "blue_noise_texture")
       shader.parameters.volumetrics_texture_location = gl.GetUniformLocation(shader.program, "volumetrics_texture")

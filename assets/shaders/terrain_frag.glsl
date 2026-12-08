@@ -26,6 +26,8 @@ uniform sampler2D shadowmap_texture;
 uniform sampler2D macroshadowmap_texture;
 uniform sampler2D esm_shadowmap_texture;
 
+uniform sampler2D atmo_irradiance_lut_texture;
+
 uniform vec3 tint;
 uniform vec3 camera_pos;
 uniform vec3 light_pos;
@@ -111,7 +113,12 @@ vec2(0.43956539, -0.09492128),
 vec2(-0.22184938, 0.03012371)
 );
 
-const float esm_k = 120;
+const float planet_radius = #import("./assets/game_variables.txt:planet_radius");
+const float atmosphere_thickness = planet_radius*#import("./assets/bruneton_variables.txt:atmo_earthr_ratio");
+
+vec3 atmosphere_position = #import("./assets/game_variables.txt:atmosphere_position");
+
+const float esm_k = #import("./assets/game_variables.txt:esm_k");
 
 float remap_float(float v, float fmin, float fmax, float tmin, float tmax) {
   return ((v - fmin) / (fmax - fmin)) * (tmax - tmin) + tmin;
@@ -266,6 +273,12 @@ float calculate_shadow(vec3 proj_coords, sampler2D shadowmap) {
   return 0.0;
 }
 
+vec3 get_ambient_color_from_sky(vec3 light_dir, vec3 p) {
+  float mu_s = (dot(light_dir, normalize(p-atmosphere_position))+1)*0.5;
+  float r = (length(p-atmosphere_position) - planet_radius) / atmosphere_thickness;
+  return texture(atmo_irradiance_lut_texture, vec2(mu_s, r)).rgb;
+}
+
 void main() {
   out_frag_normal = vec4(frag_normal, 0);
   // out_frag_color = vec4(frag_normal, 0);
@@ -332,7 +345,8 @@ void main() {
   // have no diffuse light).
   kD *= 1.0 - metallic;
 
-  vec4 ambient = vec4(ambient_light_intensity * vec3(0.094, 0.345, 0.729), 1.0); // NOTE multiplying by the color of the sky, make sure it always corresponds
+  // vec4 ambient = vec4(ambient_light_intensity * vec3(0.094, 0.345, 0.729), 1.0); // NOTE multiplying by the color of the sky, make sure it always corresponds
+  vec4 ambient = vec4(ambient_light_intensity * get_ambient_color_from_sky(light_dir, frag_pos), 1);
   float diffuse = clamp(dot(light_dir, normal_sample), 0, 1);// * 0.5;
   vec4 light_energy = vec4((kD * albedo / PI + specular) * diffuse, 1);
 
