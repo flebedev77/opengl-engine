@@ -263,7 +263,7 @@ float calculate_shadow(vec3 proj_coords, sampler2D shadowmap) {
 vec3 get_ambient_color_from_sky(vec3 light_dir, vec3 p) {
   float mu_s = (dot(light_dir, normalize(p-atmosphere_position))+1)*0.5;
   float r = (length(p-atmosphere_position) - planet_radius) / atmosphere_thickness;
-  return texture(atmo_irradiance_lut_texture, vec2(mu_s, r)).rgb;
+  return texture(atmo_irradiance_lut_texture, vec2(clamp(mu_s, 0, 1), clamp(r, 0, 1))).rgb;
 }
 
 void main() {
@@ -312,8 +312,9 @@ void main() {
   vec4 light_energy = vec4((kD * albedo / PI + specular) * diffuse, 1);
 
 
-  float shadow_darkness = 0.1;
-  out_frag_color += 0.1;
+  float shadow_darkness = 0.05;
+  ambient = clamp(ambient, vec4(shadow_darkness), vec4(1));
+  // out_frag_color += 0.1;
   
   float shadow = 1.0;
   
@@ -347,10 +348,10 @@ void main() {
 
   float inv_shadow = 1 - shadow;
   inv_shadow = min(inv_shadow, esm_lightness);
-  inv_shadow = clamp(inv_shadow, 0, 1);
+  inv_shadow = clamp(inv_shadow, shadow_darkness, 1);
   // out_frag_color = mix(out_frag_color, out_frag_color * shadow_ambient, clamp(pow(shadow, shadow_pcf_border_exponent), 0.0, 1.0));
   out_frag_color = (light_energy * inv_shadow + vec4(albedo, 1) * ambient);
-  out_frag_color = out_frag_color / (out_frag_color + vec4(1));
+  // out_frag_color = out_frag_color / (out_frag_color + vec4(1));
 
   // out_frag_color = vec4(frag_uv, 1, 1);
   // out_frag_color = vec4(1, 1, 1, 1);

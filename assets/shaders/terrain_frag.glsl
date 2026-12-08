@@ -276,7 +276,7 @@ float calculate_shadow(vec3 proj_coords, sampler2D shadowmap) {
 vec3 get_ambient_color_from_sky(vec3 light_dir, vec3 p) {
   float mu_s = (dot(light_dir, normalize(p-atmosphere_position))+1)*0.5;
   float r = (length(p-atmosphere_position) - planet_radius) / atmosphere_thickness;
-  return texture(atmo_irradiance_lut_texture, vec2(mu_s, r)).rgb;
+  return texture(atmo_irradiance_lut_texture, vec2(clamp(mu_s, 0, 1), clamp(r, 0, 1))).rgb;
 }
 
 void main() {

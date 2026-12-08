@@ -12,6 +12,7 @@ uniform vec2 lut_resolution;
 uniform int z;
 uniform bool is_debug;
 uniform float debug_exposure;
+uniform float mie_density;
 
 uniform sampler3D inscatter_lut;
 
@@ -24,6 +25,10 @@ float atmosphere_karman_altitude = earth_radius * atmosphere_earth_radius_ratio;
 // float atmosphere_thickness = planet_radius * atmosphere_karman_altitude/earth_radius; // 100km karman line
 float atmosphere_thickness = planet_radius * atmosphere_earth_radius_ratio; // 100km karman line
                                                              // 6000km earth radius
+uniform vec3 light_absorbance;
+vec3 light_densities = light_absorbance*100/atmosphere_thickness;
+float mie_density_remapped = mie_density*100/atmosphere_thickness;
+
 const float value_at_karman_line = 0.002;
 
 uniform int n_theta;// 32
@@ -70,7 +75,7 @@ float distance_to_top_atmosphere_boundary(float r, float mu) {
   return max(-r * mu + sqrt(max(discriminant, 0)), 0);
 }
 
-vec3 lookup_inscatter(float r, float mu, float mu_s, float nu) {
+vec4 lookup_inscatter(float r, float mu, float mu_s, float nu) {
   float Nv = float(view_sun_cos_res);
   float Ns = float(sun_zenith_cos_res);
   vec3 size = vec3(scatter_lut_size);
@@ -84,11 +89,11 @@ vec3 lookup_inscatter(float r, float mu, float mu_s, float nu) {
 
   vec3 a = vec3((xv + s0 * Nv + 0.5) / size.x, mu, r);
   vec3 b = vec3((xv + s1 * Nv + 0.5) / size.x, mu, r);
-  return mix(texture(inscatter_lut, a).rgb,
-             texture(inscatter_lut, b).rgb, fs);
+  return mix(texture(inscatter_lut, a),
+             texture(inscatter_lut, b), fs);
 }
 
-vec3 bruneton_inscatter_from_to_edge(vec3 cam_pos, float view_zenith_cos, float sun_zenith_cos, float view_sun_cos, bool intersects_ground) {
+vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, float view_zenith_cos, float sun_zenith_cos, float view_sun_cos, bool intersects_ground) {
   vec3 planet_normal = normalize(cam_pos-planet_position);
   // float view_sun_cos = (dot(ray_dir, light_dir)+1)*0.5;
   // float sun_zenith_cos = dot(light_dir, planet_normal);
@@ -145,6 +150,12 @@ vec3 bruneton_inscatter_from_to_edge(vec3 cam_pos, float view_zenith_cos, float 
   );
 }
 
+
+float HG(float g, float cos_theta) {
+  return 1 / (4.0 * 3.14159) * 
+    (1.0 - g * g) / (pow(1.0 + g * g - 2.0 * g * cos_theta, 1.5));
+}
+
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); 
   float distance_to_horizon = (float(p.y)) / (lut_resolution.y-1);
@@ -160,6 +171,8 @@ void main() {
 
   vec3 sun_dir = vec3(sqrt(1-view_zenith_cos*view_zenith_cos), view_zenith_cos, 0);
 
+  bool intersects_ground = false;//(x_norm < 0.5);
+
   vec3 E = vec3(0);
   float dtheta = (PI * 0.5) / float(n_theta);
   float dphi   = (2.0 * PI) / float(n_phi);
@@ -170,8 +183,10 @@ void main() {
       vec3 w = vec3(sin(theta)*cos(phi), cos(theta), sin(theta)*sin(phi)); // up = +y
       float nu = dot(w, sun_dir);
       // vec3 L = //lookup_inscatter(r, w.y /*mu*/, mu_s, nu); // with phase applied
-      vec3 L = bruneton_inscatter_from_to_edge(vec3(0, altitude+planet_radius, 0), w.y, view_zenith_cos, nu, false);
-      E += L * cos(theta) * sin(theta) * dtheta * dphi;
+      vec4 L = bruneton_inscatter_from_to_edge(vec3(0, altitude+planet_radius, 0), w.y, view_zenith_cos, nu, intersects_ground);
+      vec3 mie = L.rgb * (L.a / L.r) * (light_densities.r / mie_density_remapped) * (vec3(mie_density_remapped) / light_densities);
+      float r_phase = 0.75 * (1.0 + nu * nu);
+      E += (L.rgb * r_phase + mie * HG(0.85, nu)) * cos(theta) * sin(theta) * dtheta * dphi;
     }
   }
   // out_frag_color = vec4(1, 0, 0, 1);

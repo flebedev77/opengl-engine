@@ -48,7 +48,7 @@ bake_params: struct {
   irrad_altitude: i32
 } = {32, 32, 64, 32, // Inscatter
      64, 32, // Transmittance
-     32, 16} // Irradiance
+     128, 16} // Irradiance
 
 // Dimension	             Size	 Texture axis
 // ν (view-sun cosine)	    8	     x (packed)
@@ -293,6 +293,8 @@ bruneton :: proc() {
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "lut_resolution"), &irr_res, .VEC2)
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "mu_s_min"), &mu_s_min_sliderdata.value, .FLOAT)
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "atmosphere_earth_radius_ratio"), &atmosphere_earth_radius_ratio_sliderdata.value, .FLOAT)
+    rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "light_absorbance"), &light_density_vec, .VEC3)
+    rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "mie_density"), &mie_density_sliderdata.value, .FLOAT)
 
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "view_sun_cos_res"), &bake_params.view_sun_cos, .INT)
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "sun_zenith_cos_res"), &bake_params.sun_zenith_cos, .INT)
