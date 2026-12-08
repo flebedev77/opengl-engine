@@ -31,7 +31,10 @@ uniform int light_ray_samples;// = 10;
 float view_step_size;// = 0.1;
 float light_step_size;// = 0.7;
 
-vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+
+uniform vec3 light_absorbance;
+vec3 light_densities = light_absorbance*100/atmosphere_thickness;
+// vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
 // const float mie_density = 0.02*100/atmosphere_thickness;
 
 float rand(vec2 co) {

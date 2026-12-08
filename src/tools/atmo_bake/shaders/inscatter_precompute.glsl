@@ -34,7 +34,9 @@ uniform int light_ray_samples;// = 10;
 float view_step_size;// = 0.1;
 float light_step_size;// = 0.7;
 
-vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
+uniform vec3 light_absorbance;
+vec3 light_densities = light_absorbance*100/atmosphere_thickness;
+// vec3 light_densities = vec3(0.005802, 0.013558, 0.0331)*100/atmosphere_thickness;
 // const float mie_density = 0.02*100/atmosphere_thickness;
 
 float rand(vec2 co) {
@@ -86,7 +88,7 @@ void main() {
 
   float x_vs = float(view_sun_cos)/float(view_sun_cos_res-1);
   float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res);
-  float y_vz = float(view_zenith_cos+0.49)/float(lut_resolution.y);
+  float y_vz = float(view_zenith_cos+0.48)/float(lut_resolution.y-1);
   float z_a = float(altitude)/float(lut_resolution.z-1);
   
   float distance_to_horizon = z_a * max_distance_to_horizon;

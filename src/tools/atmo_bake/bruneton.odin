@@ -78,6 +78,12 @@ n_phi_sliderdata: SliderData = {value = 32, min_value = 1, max_value = 256}
 mu_s_min_sliderdata: SliderData = {value = f32(-0.5), min_value = -1, max_value = 1}
 atmosphere_earth_radius_ratio_sliderdata: SliderData = {value = f32(55.0/1000.0), min_value = 0, max_value = 0.8}
 
+light_densityr_sliderdata: SliderData = {value = 0.005802, min_value = 0, max_value = 0.04}
+light_densityg_sliderdata: SliderData = {value = 0.013558, min_value = 0, max_value = 0.04}
+light_densityb_sliderdata: SliderData = {value = 0.0331, min_value = 0, max_value = 0.04}
+
+//vec3(0.005802, 0.013558, 0.0331)
+
 inscatter_shader: rl.Shader
 transmittance_shader: rl.Shader
 irradiance_shader: rl.Shader
@@ -170,6 +176,11 @@ bruneton :: proc() {
     debug_int := i32(rl.IsKeyDown(.SPACE))
     view_stepcount := i32(view_ray_stepcount_sliderdata.value)
     light_stepcount := i32(light_ray_stepcount_sliderdata.value)
+    light_density_vec := Vec3{
+      light_densityr_sliderdata.value,
+      light_densityg_sliderdata.value,
+      light_densityb_sliderdata.value
+    }
 
     // Transmittance
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "view_ray_samples"), &view_stepcount, .INT)
@@ -178,6 +189,7 @@ bruneton :: proc() {
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "mie_density"), &mie_density_sliderdata.value, .FLOAT)
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "mie_karman_altitude"), &mie_karman_altitude.value, .FLOAT)
     rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "atmosphere_earth_radius_ratio"), &atmosphere_earth_radius_ratio_sliderdata.value, .FLOAT)
+    rl.SetShaderValue(transmittance_shader, rl.GetShaderLocation(transmittance_shader, "light_absorbance"), &light_density_vec, .VEC3)
 
     rl.BeginTextureMode(transmittance_lut_fb)
     rl.BeginShaderMode(transmittance_shader)
@@ -209,8 +221,6 @@ bruneton :: proc() {
 
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "mie_density"), &mie_density_sliderdata.value, .FLOAT)
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "mie_karman_altitude"), &mie_karman_altitude.value, .FLOAT)
-    // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "view_step_size"), &view_ray_stepsize_sliderdata.value, .FLOAT)
-    // rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_step_size"), &light_ray_stepsize_sliderdata.value, .FLOAT)
 
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "atmosphere_earth_radius_ratio"), &atmosphere_earth_radius_ratio_sliderdata.value, .FLOAT)
 
@@ -218,6 +228,8 @@ bruneton :: proc() {
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_ray_samples"), &light_stepcount, .INT)
 
     rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "mu_s_min"), &mu_s_min_sliderdata.value, .FLOAT)
+
+    rl.SetShaderValue(inscatter_shader, rl.GetShaderLocation(inscatter_shader, "light_absorbance"), &light_density_vec, .VEC3)
 
     z_loc := rl.GetShaderLocation(inscatter_shader, "z")
     for fbo, i in fbuff_slices {
@@ -243,6 +255,7 @@ bruneton :: proc() {
       rl.EndTextureMode()
     }
 
+    // Fetch the inscatter lut from the gpu to cpu just to instantly reupload ts back to the gpu
     channels := i32(4)
     cpu_inscatter_buf := make([]f16, table_x_res*table_y_res*table_z_res*channels)
     for i in 0..<table_z_res {
@@ -349,7 +362,17 @@ bruneton :: proc() {
     }
     // scrap: [16]byte
     // mie_dens_str := strconv.write_float(scrap[:], f64(mie_density_sliderdata.value), 'f', 2, 64)
-    werr := os.write_entire_file_from_string("exported_mie_density.txt", fmt.tprintf("%f", mie_density_sliderdata.value))
+    werr := os.write_entire_file_from_string(
+            "bruneton_variables.txt",
+            fmt.tprintf("mie_density\\%0.10f\nmu_s_min\\%0.10f\natmo_earthr_ratio\\%0.10f\nlight_densities\\vec3(%0.10f, %0.10f, %0.10f)", 
+              mie_density_sliderdata.value,
+              mu_s_min_sliderdata.value,
+              atmosphere_earth_radius_ratio_sliderdata.value,
+              light_densityr_sliderdata.value,
+              light_densityg_sliderdata.value,
+              light_densityb_sliderdata.value
+            )
+    )
     if werr != nil do fmt.eprintfln("Warning! Unable to save mie density parameter")
     {
       fmt.printfln("Exporting transmittance 2D LUT to " + TRANSMITTANCE_EXPORT_PATH)
@@ -374,6 +397,34 @@ bruneton :: proc() {
 
         assert(bake_params.trans_view_zenith_cos == i32(img_data.width), "Incorrect width of transmittance lut")
         assert(bake_params.trans_altitude == i32(img_data.height), "Incorrect height of transmittance lut")
+
+        defer rl.UnloadImage(img_data)
+        os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
+    }
+
+    {
+      fmt.printfln("Exporting irradiance 2D LUT to " + IRRADIANCE_EXPORT_PATH)
+
+      if os.exists(IRRADIANCE_EXPORT_PATH) do os.remove(IRRADIANCE_EXPORT_PATH)
+
+        fd, err := os.open(IRRADIANCE_EXPORT_PATH, {.Read, .Write, .Create, .Trunc})
+        file_stat, stat_err := os.stat(IRRADIANCE_EXPORT_PATH, context.temp_allocator)
+        defer os.close(fd)
+        assert(stat_err == nil, "Failed to stat irradiance output file")
+        if err != nil {
+          fmt.eprintfln("Failed to open %s to export", IRRADIANCE_EXPORT_PATH)
+        }
+
+        channels := i32(4)
+        os.write_ptr(fd, &file_stat.modification_time._nsec, 8)
+        os.write_ptr(fd, &bake_params.irrad_sun_zenith_cos, 4)
+        os.write_ptr(fd, &bake_params.irrad_altitude, 4)
+        os.write_ptr(fd, &channels, 4)
+
+        img_data := rl.LoadImageFromTexture(irradiance_lut_fb.texture)
+
+        assert(bake_params.irrad_sun_zenith_cos == i32(img_data.width), "Incorrect width of irradiance lut")
+        assert(bake_params.irrad_altitude == i32(img_data.height), "Incorrect height of irradiance lut")
 
         defer rl.UnloadImage(img_data)
         os.write_ptr(fd, img_data.data, int(img_data.width*img_data.height*channels*size_of(f16)))
@@ -405,13 +456,19 @@ bruneton :: proc() {
     text := cstring("Export finished (" + INSCATTER_EXPORT_PATH + ")")
     textw := rl.MeasureText(text, 40)
     rl.DrawText(text,
-      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) - 20, 40, rl.WHITE)
+      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) - 30, 40, rl.WHITE)
     }
     {
     text := cstring("Export finished (" + TRANSMITTANCE_EXPORT_PATH + ")")
     textw := rl.MeasureText(text, 40)
     rl.DrawText(text,
-      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) + 20, 40, rl.WHITE)
+      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) + 10, 40, rl.WHITE)
+    }
+    {
+    text := cstring("Export finished (" + IRRADIANCE_EXPORT_PATH + ")")
+    textw := rl.MeasureText(text, 40)
+    rl.DrawText(text,
+      i32(window_size.x/2 - f32(textw)/2), i32(window_size.y/2) + 40, 40, rl.WHITE)
     }
   }
 
@@ -468,6 +525,22 @@ bruneton :: proc() {
   rl.DrawText(rl.TextFormat("Atmosphere/earth radius ratio %0.3f", (atmosphere_earth_radius_ratio_sliderdata.value)),
     i32(window_size.x - 400), i32(base_bottom_off + slider_y_stride*i + text_slider_off), 12, rl.BLACK)
   slider({window_size.x - 400, base_bottom_off + slider_y_stride*i, 350, 10}, &atmosphere_earth_radius_ratio_sliderdata)
+
+
+  i += 1
+  rl.DrawText(rl.TextFormat("Light blue absorbance %0.6f", (light_densityb_sliderdata.value)),
+    i32(window_size.x - 400), i32(base_bottom_off + slider_y_stride*i + text_slider_off), 12, rl.BLACK)
+  slider({window_size.x - 400, base_bottom_off + slider_y_stride*i, 350, 10}, &light_densityb_sliderdata)
+
+  i += 1
+  rl.DrawText(rl.TextFormat("Light green absorbance %0.6f", (light_densityg_sliderdata.value)),
+    i32(window_size.x - 400), i32(base_bottom_off + slider_y_stride*i + text_slider_off), 12, rl.BLACK)
+  slider({window_size.x - 400, base_bottom_off + slider_y_stride*i, 350, 10}, &light_densityg_sliderdata)
+
+  i += 1
+  rl.DrawText(rl.TextFormat("Light red absorbance %0.6f", (light_densityr_sliderdata.value)),
+    i32(window_size.x - 400), i32(base_bottom_off + slider_y_stride*i + text_slider_off), 12, rl.BLACK)
+  slider({window_size.x - 400, base_bottom_off + slider_y_stride*i, 350, 10}, &light_densityr_sliderdata)
 
   dropdown({30, 160, 100, 30}, {{text="Inscatter"}, {text="Transmittance"}, {"Irradiance"}}, &bake_lut_display_dropdown)
 }
