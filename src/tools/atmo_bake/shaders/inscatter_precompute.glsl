@@ -87,8 +87,8 @@ void main() {
   int altitude = z;
 
   float x_vs = float(view_sun_cos)/float(view_sun_cos_res-1);
-  float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res);
-  float y_vz = float(view_zenith_cos+0.48)/float(lut_resolution.y-1);
+  float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res-1);
+  float y_vz = float(view_zenith_cos)/float(lut_resolution.y-1);
   float z_a = float(altitude)/float(lut_resolution.z-1);
   
   float distance_to_horizon = z_a * max_distance_to_horizon;

@@ -528,7 +528,7 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
   // col.rgb += mie * HG(0.85, cos_theta);
   col.rgb = vec3(start_transmittance) * (
       camera_sample.rgb * phase +
-      mie * HG(0.80, cos_theta) * 2
+      mie * HG(0.80, cos_theta) * 10
       );
   // return vec4(vec3(camera_sample.a), 1);
   return vec4(col.rgb, 1);

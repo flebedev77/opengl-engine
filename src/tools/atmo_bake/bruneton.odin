@@ -46,8 +46,8 @@ bake_params: struct {
   // Irradiance
   irrad_sun_zenith_cos,
   irrad_altitude: i32
-} = {8, 32, 128, 32, // Inscatter
-     128, 64, // Transmittance
+} = {32, 32, 64, 32, // Inscatter
+     64, 32, // Transmittance
      32, 16} // Irradiance
 
 // Dimension	             Size	 Texture axis
@@ -294,6 +294,8 @@ bruneton :: proc() {
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "mu_s_min"), &mu_s_min_sliderdata.value, .FLOAT)
     rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "atmosphere_earth_radius_ratio"), &atmosphere_earth_radius_ratio_sliderdata.value, .FLOAT)
 
+    rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "view_sun_cos_res"), &bake_params.view_sun_cos, .INT)
+    rl.SetShaderValue(irradiance_shader, rl.GetShaderLocation(irradiance_shader, "sun_zenith_cos_res"), &bake_params.sun_zenith_cos, .INT)
 
     ntheta := i32(n_theta_sliderdata.value)
     nphi := i32(n_phi_sliderdata.value)
@@ -555,4 +557,6 @@ bruneton :: proc() {
   slider({window_size.x - 400, base_bottom_off + slider_y_stride*i, 350, 10}, &light_densityr_sliderdata)
 
   dropdown({30, 160, 100, 30}, {{text="Inscatter"}, {text="Transmittance"}, {"Irradiance"}}, &bake_lut_display_dropdown)
+
+  rl.DrawRectanglePro({250, 50, 20, 5}, {10, 2.5}, f32(rl.GetTime()*1000), rl.ORANGE)
 }

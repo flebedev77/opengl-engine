@@ -29,6 +29,9 @@ const float value_at_karman_line = 0.002;
 uniform int n_theta;// 32
 uniform int n_phi;// 32
 
+uniform int view_sun_cos_res;
+uniform int sun_zenith_cos_res;
+
 uniform float mu_s_min;// = -0.5; // Minimum sun angle baked
 
 float rand(vec2 co) {
@@ -50,10 +53,6 @@ vec2 ray_sphere(vec3 ro, vec3 rd, float sr, vec3 sp) {
 }
 
 float max_distance_to_horizon = sqrt(atmosphere_thickness * (atmosphere_thickness + 2 * planet_radius));
-#define NU_RES 8
-#define MU_S_RES 32
-#define MU_RES 128
-#define R_RES 32
 #define PI 3.141592653589793
 
 vec3 scatter_lut_size = textureSize(inscatter_lut, 0);
@@ -72,8 +71,8 @@ float distance_to_top_atmosphere_boundary(float r, float mu) {
 }
 
 vec3 lookup_inscatter(float r, float mu, float mu_s, float nu) {
-  float Nv = NU_RES;
-  float Ns = MU_S_RES;
+  float Nv = float(view_sun_cos_res);
+  float Ns = float(sun_zenith_cos_res);
   vec3 size = vec3(scatter_lut_size);
 
   float xv = clamp(nu,  0.0, 1.0) * (Nv - 1.0);   // texel index in block
@@ -98,7 +97,7 @@ vec3 bruneton_inscatter_from_to_edge(vec3 cam_pos, float view_zenith_cos, float 
   float distance_to_horizon = sqrt(max(r * r - planet_radius * planet_radius, 0));
   float altitude = get_texture_coord_from_unit_range(
       distance_to_horizon/max_distance_to_horizon,
-      R_RES
+      int(scatter_lut_size.z)
   );
 
   float r_mu = r * view_zenith_cos;
@@ -111,7 +110,7 @@ vec3 bruneton_inscatter_from_to_edge(vec3 cam_pos, float view_zenith_cos, float 
     float d_max = distance_to_horizon;
     view_zenith_cos = 0.5 - 0.5 * get_texture_coord_from_unit_range(
         d_max == d_min ? 0.0 : clamp((d - d_min) / (d_max - d_min), 0, 1),
-        MU_RES/2
+        int(scatter_lut_size.y)/2
     );
   } else {
     // Distance to the top atmosphere boundary for the ray (r,mu), and its
@@ -122,7 +121,7 @@ vec3 bruneton_inscatter_from_to_edge(vec3 cam_pos, float view_zenith_cos, float 
     float d_max = distance_to_horizon + max_distance_to_horizon;
     view_zenith_cos = 0.5 + 0.5 * get_texture_coord_from_unit_range(
         (d - d_min) / (d_max - d_min),
-        MU_RES/2
+        int(scatter_lut_size.y)/2
     );
   }
 
