@@ -79,7 +79,7 @@ vec3 sky_bounding_box = vec3(planet_radius*2, planet_radius*2, planet_radius*2)*
 #define CLOUD_LARGE_STEP_LENGTH 800//265.5
 #define CLOUD_LIGHT_STEP_LENGTH 100//1570.6
 #define MIN_DENSITY 0//0.012//0.01
-#define SUN_INTENSITY 8.6//0
+#define SUN_INTENSITY 12.6//0
 
 #define BACKSCATTER_MIN 0.15
 #define BACKSCATTER_MAX 0.65
@@ -87,8 +87,8 @@ vec3 sky_bounding_box = vec3(planet_radius*2, planet_radius*2, planet_radius*2)*
 #define EXTINCTION_FACTOR 0.5
 #define SCATTERING_FACTOR (EXTINCTION_FACTOR-0.0001)
 
-#define POWDER_FACTOR 30.0//7.01
-#define POWDER_STRENGTH 0.6//0.6
+#define POWDER_FACTOR 14//30.0//7.01
+#define POWDER_STRENGTH 2.2//0.6
 
 #define TEMPORAL_ACCUMULATION_ENABLED true
 
@@ -270,25 +270,42 @@ vec2 sample_cloud_density(vec3 p) {
 #define AMBIENT_COEFFICIENT 1//5//12.0
 #define AMBIENT_TOP_COEFFICIENT 0//0.87
 #define AMBIENT_TOP_COLOR vec3(0.9)
-#define AMBIENT_BOTTOM_COEFFICIENT 5.2
+#define AMBIENT_BOTTOM_COEFFICIENT 5000.2
 #define AMBIENT_BOTTOM_COLOR vec3(0.35, 0.35, 0.35)
-#define AMBIENT_CONSTANT_COEFFICIENT 1.8
+#define AMBIENT_CONSTANT_COEFFICIENT 0.0
 #define AMBIENT_CONSTANT_COLOR vec3(1., 1., 1.2)//vec3(0.260, 0.325, 0.489)
 #define AMBIENT_OCCLUSION_DISTANCE 2
 #define AMBIENT_OCCLUSION_STRENGTH 2.5
 
-vec3 calculate_ambient_color(vec3 p, float extinction_coefficient) {
+vec3 calculate_ambient_color(vec3 incident_light, vec3 light_dir, vec3 p, float extinction_coefficient) {
   // return AMBIENT_CONSTANT_COLOR * AMBIENT_CONSTANT_COEFFICIENT;
+
+  vec3 ambient_color = get_ambient_color_from_sky(light_dir, p);//calculate_ambient_color(current_pos, extinction_coefficient);
+  // ambient_color = incident_light;
+  // ambient_color += vec3(1);
+  // ambient_color = mix(ambient_color, vec3(1), 0.9);
+  // ambient_color = vec3(1);
+            // ambient_color = mix(ambient_color,
+            //     calculate_ambient_color(current_pos, extinction_coefficient), 0);
+            // ambient_color = mix(ambient_color, incident_light, 0.0);
+            // ambient_color *= exp(-20 * extinction_coefficient);
+  ambient_color *= 30;
+  return ambient_color;
+
   float dc = length(p-cloud_dome_position);
   float distance_top = (cloud_height_apex - dc);
   float a = -extinction_coefficient * distance_top;
-  vec3 isotropic_scattering_top = AMBIENT_TOP_COLOR *
+  // vec3 isotropic_scattering_top = AMBIENT_TOP_COLOR *
+  //   max(0, exp(a) - a * Ei(a)) * AMBIENT_TOP_COEFFICIENT;
+  vec3 isotropic_scattering_top = ambient_color *
     max(0, exp(a) - a * Ei(a)) * AMBIENT_TOP_COEFFICIENT;
 
 
   float distance_bottom = (dc - cloud_height_base)*0.1;
   a = -extinction_coefficient * distance_bottom;
-  vec3 isotropic_scattering_bottom = AMBIENT_BOTTOM_COLOR *
+  // vec3 isotropic_scattering_bottom = AMBIENT_BOTTOM_COLOR *
+  //   max(0, exp(a) - a * Ei(a)) * AMBIENT_BOTTOM_COEFFICIENT;
+  vec3 isotropic_scattering_bottom = ambient_color *
     max(0, exp(a) - a * Ei(a)) * AMBIENT_BOTTOM_COEFFICIENT;
   return AMBIENT_COEFFICIENT * (isotropic_scattering_top +
     isotropic_scattering_bottom + 
@@ -772,8 +789,11 @@ vec4 calculate_clouds(
             float light_distance_travelled = 0.0;
             // vec3 light_transmittance = vec3(1.0);
             vec3 light_transmittance = bruneton_inscatter_from_to_edge(light_current_pos, light_dir, light_dir, false).rgb;
-            light_transmittance = mix(light_transmittance, vec3(1), 0.9);
+            light_transmittance = mix(light_transmittance, vec3(1), 0.1);
+            // light_transmittance = get_ambient_color_from_sky(light_dir, current_pos);
             // light_transmittance *= 5;
+            vec3 incident_light = light_transmittance;
+            // light_transmittance *= 15;
 
             vec3 light_start_macroshadowmap_pos = project_position(light_current_pos, macroshadowmap_matrix);
             float current_depth = light_start_macroshadowmap_pos.z;
@@ -792,7 +812,7 @@ vec4 calculate_clouds(
 
             if (length(light_transmittance) > 0) {
               for (int j = 0; j < STEPS_CLOUDS_LIGHTING; j++) {
-                // if (light_transmittance < 0.01) break;
+                // if (length(light_transmittance) < 0.01) break;
 
                 vec2 light_current_data = sample_cloud_density(light_current_pos);
                 float light_step_length = light_current_data.y;
@@ -809,21 +829,19 @@ vec4 calculate_clouds(
             }
 
             float transmittance = exp(-extinction_coefficient * current_step_length);
-            float powder = 1.0 - exp(-extinction_coefficient * POWDER_FACTOR);
+            float powder = 1.0 - exp(-extinction_coefficient * POWDER_FACTOR * current_step_length);
             // float occ = exp(-sample_cloud_density(current_pos + vec3(0, AMBIENT_OCCLUSION_DISTANCE, 0)).r * AMBIENT_OCCLUSION_STRENGTH);
 
             vec3 sun_light = vec3(SUN_INTENSITY);
-            sun_light *= vec3(1, 1, 1.1);
+            // sun_light *= vec3(1, 1, 1.1);
             vec3 sun_color = mix(1, powder, POWDER_STRENGTH) * light_transmittance * sun_light;
-            vec3 ambient_color = get_ambient_color_from_sky(light_dir, current_pos);//calculate_ambient_color(current_pos, extinction_coefficient);
-            ambient_color = mix(ambient_color,
-                calculate_ambient_color(current_pos, extinction_coefficient), 0.7);
-            // vec3 ambient_color = calculate_ambient_color(current_pos, extinction_coefficient);
+            sun_color = max(sun_color, vec3(0));
+            vec3 ambient_color = calculate_ambient_color(light_transmittance, light_dir, current_pos, extinction_coefficient);
             float ambient_phase = 1 / (4 * PI);
             float sun_phase = calculate_phase(0.86, cos_theta, extinction_coefficient);
             vec3 scattered = scattering_coefficient * (sun_color * sun_phase + ambient_color * ambient_phase);
             vec3 integrated_light = (scattered - scattered * transmittance) / max(extinction_coefficient, 0.0001);
-            scattering += extinction * integrated_light;
+            scattering += extinction * integrated_light;//extinction * scattered * extinction_coefficient * light_transmittance * current_step_length;
 
             extinction *= transmittance;
           }
@@ -1025,7 +1043,7 @@ vec4 calculate_volumetrics() {
        camera_world_pos,
        ray_dir,
        d,//min(first_hit_distance, ray_length),
-        1.0
+       extinction
     );
     // vec4 atmo = vec4(0, 0, 0, 1);
 
