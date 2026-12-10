@@ -416,6 +416,10 @@ float distance_to_top_atmosphere_boundary(float r, float mu) {
       top_radius * top_radius;
   return max(-r * mu + sqrt(max(discriminant, 0)), 0);
 }
+vec3 mie_from_sample(vec4 s) {
+    if (s.r < 1e-8) return vec3(0.0);
+    return s.rgb * (s.a / s.r) * (light_densities.r / mie_density.r) * (mie_density.r / light_densities);
+}
 
 vec4 bruneton_inscatter_from_to_edge(vec3 cam_pos, vec3 ray_dir, vec3 light_dir, bool intersects_ground) {
   vec3 planet_normal = normalize(cam_pos-atmosphere_position);
@@ -499,7 +503,8 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
   float mu = dot(ray_dir, normalize(camera_atmo_pos-atmosphere_position));
   float r = length(camera_atmo_pos-atmosphere_position);
   float r_mu = r * mu;
-  float intersection_discriminant = r_mu * r_mu - r * r + planet_radius * planet_radius;
+  // float intersection_discriminant = r_mu * r_mu - r * r + planet_radius * planet_radius;
+  float intersection_discriminant = r*r * (mu * mu - 1.0) + planet_radius * planet_radius;
   bool intersects_ground = (mu < 0.0 && intersection_discriminant >= 0.0);
   vec4 camera_sample = bruneton_inscatter_from_to_edge(camera_atmo_pos, ray_dir, light_dir,
       intersects_ground);
@@ -516,29 +521,37 @@ vec4 calculate_atmosphere(vec3 camera_world_pos, vec3 ray_dir, float ray_length,
     if (intersects_ground){//mu <= 0.0) {
       vec4 transmittance_cam = sample_transmittance_lut(-transmittance_dir, camera_atmo_pos);
       vec4 transmittance_p = sample_transmittance_lut(-transmittance_dir, p);
-      transmittance_diff = transmittance_p / max(transmittance_cam, vec4(1e-6));
+      transmittance_diff = transmittance_p / max(transmittance_cam, vec4(1e-10));
     } else {
       vec4 transmittance_cam = sample_transmittance_lut(transmittance_dir, camera_atmo_pos);
       vec4 transmittance_p = sample_transmittance_lut(transmittance_dir, p);
-      transmittance_diff = transmittance_cam / max(transmittance_p, vec4(1e-6));
+      transmittance_diff = transmittance_cam / max(transmittance_p, vec4(1e-10));
     }
-    transmittance_diff = min(transmittance_diff, vec4(1.0));
+    // transmittance_diff = min(transmittance_diff, vec4(1.0));
     vec4 samp = bruneton_inscatter_from_to_edge(p, ray_dir, light_dir, intersects_ground);
+    vec3 mie_cam = mie_from_sample(camera_sample);
+    vec3 mie_p = mie_from_sample(samp);
+    vec3 mie = mie_cam - transmittance_diff.rgb * mie_p;
+
     camera_sample.rgb -= transmittance_diff.rgb * samp.rgb;
-    camera_sample.a -= transmittance_diff.r * samp.a;
+    // camera_sample.a -= transmittance_diff.r * samp.a;
   vec4 col = vec4(transmittance, 0) * camera_sample;
   col.rgb *= phase;
 
-  vec3 mie = vec3(0.0);
-  if (camera_sample.r > 0.01) {
-    mie = camera_sample.rgb * (camera_sample.a / camera_sample.r)
-      * (light_densities.r / mie_density.r) * (mie_density / light_densities);
-  }
+  // vec3 mie = vec3(0.0);
+  // if (camera_sample.r > 1e-6 && camera_sample.a > 1e-6) {
+  //   mie = camera_sample.rgb * (camera_sample.a / camera_sample.r)
+  //     * (light_densities.r / mie_density.r) * (mie_density / light_densities);
+  // }
   // col.rgb += mie * HG(0.85, cos_theta);
+
+
   col.rgb = vec3(start_transmittance) * (
       camera_sample.rgb * phase +
-      mie * HG(0.80, cos_theta) * 10
+      mie * HG(0.80, cos_theta)
       );
+  // if (col.r < 0 || col.g < 0 || col.b < 0) 
+  //   col = vec4(1, 0, 0, 1);
   // return vec4(vec3(camera_sample.a), 1);
   return vec4(col.rgb, 1);
 
@@ -759,7 +772,8 @@ vec4 calculate_clouds(
             float light_distance_travelled = 0.0;
             // vec3 light_transmittance = vec3(1.0);
             vec3 light_transmittance = bruneton_inscatter_from_to_edge(light_current_pos, light_dir, light_dir, false).rgb;
-            light_transmittance *= 5;
+            light_transmittance = mix(light_transmittance, vec3(1), 0.9);
+            // light_transmittance *= 5;
 
             vec3 light_start_macroshadowmap_pos = project_position(light_current_pos, macroshadowmap_matrix);
             float current_depth = light_start_macroshadowmap_pos.z;
@@ -801,8 +815,10 @@ vec4 calculate_clouds(
             vec3 sun_light = vec3(SUN_INTENSITY);
             sun_light *= vec3(1, 1, 1.1);
             vec3 sun_color = mix(1, powder, POWDER_STRENGTH) * light_transmittance * sun_light;
-            // vec3 ambient_color = get_ambient_color_from_sky(light_dir, current_pos);//calculate_ambient_color(current_pos, extinction_coefficient);
-            vec3 ambient_color = calculate_ambient_color(current_pos, extinction_coefficient);
+            vec3 ambient_color = get_ambient_color_from_sky(light_dir, current_pos);//calculate_ambient_color(current_pos, extinction_coefficient);
+            ambient_color = mix(ambient_color,
+                calculate_ambient_color(current_pos, extinction_coefficient), 0.7);
+            // vec3 ambient_color = calculate_ambient_color(current_pos, extinction_coefficient);
             float ambient_phase = 1 / (4 * PI);
             float sun_phase = calculate_phase(0.86, cos_theta, extinction_coefficient);
             vec3 scattered = scattering_coefficient * (sun_color * sun_phase + ambient_color * ambient_phase);

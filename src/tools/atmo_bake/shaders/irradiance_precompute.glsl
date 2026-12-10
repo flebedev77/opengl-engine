@@ -168,6 +168,7 @@ void main() {
   float dist = atmo_distance_min + x_norm * (atmo_distance_max - atmo_distance_min);
   float view_zenith_cos = (max_distance_to_horizon*max_distance_to_horizon-distance_to_horizon*distance_to_horizon-dist*dist)/max(2*(altitude+planet_radius)*dist, 1e-6);
   view_zenith_cos = clamp(x_norm * 2 - 1, -1, 1);
+  // view_zenith_cos = mix(mu_s_min, 1, x_norm);
 
   vec3 sun_dir = vec3(sqrt(1-view_zenith_cos*view_zenith_cos), view_zenith_cos, 0);
 
@@ -184,14 +185,21 @@ void main() {
       float nu = dot(w, sun_dir);
       // vec3 L = //lookup_inscatter(r, w.y /*mu*/, mu_s, nu); // with phase applied
       vec4 L = bruneton_inscatter_from_to_edge(vec3(0, altitude+planet_radius, 0), w.y, view_zenith_cos, nu, intersects_ground);
-      vec3 mie = L.rgb * (L.a / L.r) * (light_densities.r / mie_density_remapped) * (vec3(mie_density_remapped) / light_densities);
-      float r_phase = 0.75 * (1.0 + nu * nu);
+      vec3 mie = vec3(0);
+      // if (L.r > 1e-5 && L.a > 1e-5) {
+      //   mie = L.rgb * (L.a / L.r) * (light_densities.r / mie_density_remapped) * (vec3(mie_density_remapped) / light_densities);
+      // }
+      float r_phase = 3.0/(16.0*PI) * (1.0 + nu * nu);
       E += (L.rgb * r_phase + mie * HG(0.85, nu)) * cos(theta) * sin(theta) * dtheta * dphi;
     }
+  }
+  if (isnan(E.r) || isnan(E.g) || isnan(E.b)) {
+    out_frag_color = vec4(1, 0, 0, 1);
   }
   // out_frag_color = vec4(1, 0, 0, 1);
   if (is_debug) {
     out_frag_color = vec4(vec3(1) - exp(-E.rgb * debug_exposure), 1);
+    out_frag_color = vec4(E*debug_exposure, 1);
   } else {
     out_frag_color = vec4(E, 1);
   }

@@ -88,30 +88,40 @@ void main() {
 
   float x_vs = float(view_sun_cos)/float(view_sun_cos_res-1);
   float x_sz = float(sun_zenith_cos)/float(sun_zenith_cos_res-1);
-  float y_vz = float(view_zenith_cos)/float(lut_resolution.y-1);
+  float y_vz = (float(view_zenith_cos) + 0.5)/float(lut_resolution.y);
   float z_a = float(altitude)/float(lut_resolution.z-1);
   
   float distance_to_horizon = z_a * max_distance_to_horizon;
 
-  float faltitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;;
+  float r = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius);
+  float faltitude = r - planet_radius;
 
 
   bool intersects_ground = (y_vz < 0.5);
+  float d = 0.0;
   if (intersects_ground) {            // ray intersects ground
     float d_min = faltitude;
     float d_max = distance_to_horizon;
-    float d = d_min + (d_max - d_min) *
+    d = d_min + (d_max - d_min) *
       get_unit_range_from_texture_coord(1.0 - 2.0 * y_vz, int(lut_resolution.y/2));
-    y_vz = (d == 0.0) ? -1.0 : clamp(-(distance_to_horizon*distance_to_horizon + d*d) / (2.0*(faltitude+planet_radius)*d), -1.0, 1.0);
+    y_vz = (d == 0.0) ? -1.0 : clamp(-(distance_to_horizon*distance_to_horizon + d*d) / (2.0*(r)*d), -1.0, 1.0);
   } else {                       // ray misses ground
     float d_min = atmosphere_thickness - faltitude;
     float d_max = distance_to_horizon+max_distance_to_horizon;
-    float d = d_min + (d_max - d_min) *
+    d = d_min + (d_max - d_min) *
       get_unit_range_from_texture_coord(2.0 * y_vz - 1.0, int(lut_resolution.y/2));
-    y_vz = (d == 0.0) ? 1.0 : clamp((max_distance_to_horizon*max_distance_to_horizon - distance_to_horizon*distance_to_horizon - d*d) / (2.0*(faltitude+planet_radius)*d), -1.0, 1.0);
+    y_vz = (d == 0.0) ? 1.0 : clamp((max_distance_to_horizon*max_distance_to_horizon - distance_to_horizon*distance_to_horizon - d*d) / (2.0*(r)*d), -1.0, 1.0);
+  }
+  view_step_size = d/view_ray_samples;
+  float jitter = rand(vec2(float(p.x), float(p.y))) * view_step_size;
+
+  if (view_step_size == 0.0) {
+    out_frag_color = vec4(0);
+    return;
   }
 
-  float r = faltitude+planet_radius;
+
+  // float r = faltitude+planet_radius;
   float x_mu_s = x_sz;
   float d_min = atmosphere_thickness;
   float d_max = max_distance_to_horizon;
@@ -122,7 +132,7 @@ void main() {
   //     atmosphere, atmosphere.bottom_radius, atmosphere.mu_s_min);
   float A = (D - d_min) / (d_max - d_min);
   float a = (A - x_mu_s * A) / (1.0 + x_mu_s * A);
-  float d = d_min + min(a, A) * (d_max - d_min);
+  d = d_min + min(a, A) * (d_max - d_min);
   float mu_s = d == 0.0 ? float(1.0) :
     clamp((max_distance_to_horizon * max_distance_to_horizon - d * d) / (2.0 * planet_radius * d), -1, 1);
 
@@ -148,13 +158,14 @@ void main() {
   sun_dir = normalize(sun_dir);
   
   vec2 planet_ray = ray_sphere(startpos, view_dir, planet_radius, planet_position);
-  float pt_in = 1e10;
-  if (planet_ray.y > 1e-4 && planet_ray.x > -1e-4) pt_in = max(planet_ray.x, 0.0);
+  float pt_in = 1e30;
+  // if (planet_ray.y > 1e-4 && planet_ray.x > -1e-4) pt_in = max(planet_ray.x, 0.0);
+  if (planet_ray.x >= -1e-1) pt_in = max(planet_ray.x, 0.0);
 
   vec2 atmo_ray = ray_sphere(startpos, view_dir, planet_radius+atmosphere_thickness, planet_position);
   atmo_ray = vec2(max(atmo_ray.x, 0), min(atmo_ray.y, pt_in));
-  view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
-  float jitter = rand(vec2(float(p.x), float(p.y))) * view_step_size;
+  // view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
+  // float jitter = rand(vec2(float(p.x), float(p.y))) * view_step_size;
 
   vec3 transmittance = vec3(1);
   vec3 inscatter = vec3(0);

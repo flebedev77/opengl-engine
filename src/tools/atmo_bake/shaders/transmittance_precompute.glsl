@@ -77,20 +77,21 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); 
   float distance_to_horizon = (float(p.y)) / (lut_resolution.y-1);
   distance_to_horizon *= max_distance_to_horizon;
-  float altitude = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius) - planet_radius;
+  float r = sqrt(distance_to_horizon*distance_to_horizon + planet_radius*planet_radius);
+  float altitude = r - planet_radius;
 
   float atmo_distance_max = distance_to_horizon + max_distance_to_horizon;
   float atmo_distance_min = atmosphere_thickness-altitude;
   float x_norm = (float(p.x)) / (lut_resolution.x-1);
   float dist = atmo_distance_min + x_norm * (atmo_distance_max - atmo_distance_min);
-  float view_zenith_cos = (max_distance_to_horizon*max_distance_to_horizon-distance_to_horizon*distance_to_horizon-dist*dist)/max(2*(altitude+planet_radius)*dist, 1e-6);
+  float view_zenith_cos = (max_distance_to_horizon*max_distance_to_horizon-distance_to_horizon*distance_to_horizon-dist*dist)/max(2*(r)*dist, 1e-6);
   view_zenith_cos = clamp(view_zenith_cos, -1, 1);
 
   out_frag_color = vec4(view_zenith_cos, altitude, 0, 1);
 
   vec3 startpos = vec3(
       0, 
-      planet_position.y+planet_radius+altitude,
+      planet_position.y+r,
       0
   );
   vec3 pos = startpos;
@@ -106,7 +107,8 @@ void main() {
   //   return;
   // }
   atmo_ray = vec2(max(atmo_ray.x, 0), min(atmo_ray.y, 1e100));
-  view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
+  // view_step_size = abs(atmo_ray.y - atmo_ray.x)/view_ray_samples;
+  view_step_size = dist/view_ray_samples;
 
   float jitter = rand(vec2(x_norm, distance_to_horizon)) * view_step_size;
 
