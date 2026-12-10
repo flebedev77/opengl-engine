@@ -79,7 +79,7 @@ vec3 sky_bounding_box = vec3(planet_radius*2, planet_radius*2, planet_radius*2)*
 #define CLOUD_LARGE_STEP_LENGTH 800//265.5
 #define CLOUD_LIGHT_STEP_LENGTH 100//1570.6
 #define MIN_DENSITY 0//0.012//0.01
-#define SUN_INTENSITY 12.6//0
+#define SUN_INTENSITY 5.6//0
 
 #define BACKSCATTER_MIN 0.15
 #define BACKSCATTER_MAX 0.65
@@ -88,7 +88,7 @@ vec3 sky_bounding_box = vec3(planet_radius*2, planet_radius*2, planet_radius*2)*
 #define SCATTERING_FACTOR (EXTINCTION_FACTOR-0.0001)
 
 #define POWDER_FACTOR 14//30.0//7.01
-#define POWDER_STRENGTH 2.2//0.6
+#define POWDER_STRENGTH 1.6//0.6
 
 #define TEMPORAL_ACCUMULATION_ENABLED true
 
@@ -788,16 +788,22 @@ vec4 calculate_clouds(
 
             float light_distance_travelled = 0.0;
             // vec3 light_transmittance = vec3(1.0);
-            vec3 light_transmittance = bruneton_inscatter_from_to_edge(light_current_pos, light_dir, light_dir, false).rgb;
-            light_transmittance = mix(light_transmittance, vec3(1), 0.1);
+            // vec3 light_transmittance = bruneton_inscatter_from_to_edge(light_current_pos, light_dir, light_dir, false).rgb;
+            // light_transmittance = mix(light_transmittance, vec3(1), 0.0);
+            // light_transmittance += vec3(1) * 0.3;
+            // light_transmittance.b *= 1.1;
             // light_transmittance = get_ambient_color_from_sky(light_dir, current_pos);
             // light_transmittance *= 5;
+            vec3 light_transmittance = sample_transmittance_lut(light_dir, light_current_pos).rgb;
             vec3 incident_light = light_transmittance;
             // light_transmittance *= 15;
 
             vec3 light_start_macroshadowmap_pos = project_position(light_current_pos, macroshadowmap_matrix);
             float current_depth = light_start_macroshadowmap_pos.z;
             vec2 light_macroshadowmap_uv = light_start_macroshadowmap_pos.xy * 0.5 + vec2(0.5);
+
+            vec2 light_planet_ray = ray_sphere(light_current_pos, light_dir, planet_radius, atmosphere_position);
+
             if (light_macroshadowmap_uv.x > 0 && light_macroshadowmap_uv.x < 1 &&
                 light_macroshadowmap_uv.y > 0 && light_macroshadowmap_uv.y < 1 &&
                 current_depth > 0 && current_depth < 1) {
@@ -807,6 +813,17 @@ vec4 calculate_clouds(
             // ;//calculate_ambient_color(current_pos, extinction_coefficient);
                 light_transmittance = get_ambient_color_from_sky(light_dir, current_pos);//vec3(0);
               }
+            }
+
+            vec3 ambient_color = vec3(0);
+            float secant = light_planet_ray.y - light_planet_ray.x;
+            if (light_planet_ray.x > 0 && light_planet_ray.y > 0) {
+              float t = min(5*secant/(planet_radius*2), 1);
+              ambient_color = calculate_ambient_color(light_transmittance, light_dir, current_pos, extinction_coefficient);
+              light_transmittance = mix(light_transmittance, vec3(0), t);
+              ambient_color = mix(ambient_color, vec3(0), t);
+            } else {
+              ambient_color = calculate_ambient_color(light_transmittance, light_dir, current_pos, extinction_coefficient);
             }
 
 
@@ -836,7 +853,6 @@ vec4 calculate_clouds(
             // sun_light *= vec3(1, 1, 1.1);
             vec3 sun_color = mix(1, powder, POWDER_STRENGTH) * light_transmittance * sun_light;
             sun_color = max(sun_color, vec3(0));
-            vec3 ambient_color = calculate_ambient_color(light_transmittance, light_dir, current_pos, extinction_coefficient);
             float ambient_phase = 1 / (4 * PI);
             float sun_phase = calculate_phase(0.86, cos_theta, extinction_coefficient);
             vec3 scattered = scattering_coefficient * (sun_color * sun_phase + ambient_color * ambient_phase);
